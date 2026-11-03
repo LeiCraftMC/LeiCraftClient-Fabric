@@ -26,15 +26,19 @@ import java.util.UUID
  * the mod simply is "not connected" and keeps retrying in the background.
  *
  * All pipe I/O happens on this object's own threads: game-side code only
- * calls [setActivity] with the activity JSON it wants (or null to clear) and
- * never blocks on Discord. [start] spawns a pump thread that connects, sends
- * recent activity and reconnects; a reader thread per connection answers
- * Discord's pings and notices when the pipe breaks.
+ * calls [start] and [setActivity] with the activity JSON it wants (or null to
+ * clear) -- and [stop], which only flips flags, so a wedged Discord pipe can
+ * never hang the caller. One pump thread lives for the whole session; it
+ * connects, sends fresh activity, drops connections Discord never answers and
+ * idles while stopped. A reader thread per connection answers Discord's pings
+ * and notices when the pipe breaks; the handshake reply is what marks the
+ * connection alive, so a pipe that only opens but never answers does not
+ * count as connected.
  *
  * Windows named pipes are full duplex -- reads and writes on one handle,
  * which `RandomAccessFile` provides, do not share state the way they would on
  * a file. Writes are serialized between the pump, the reader (its pongs) and
- * [stop]; reads run only on the one reader thread, unsynchronized.
+ * the teardown thread; reads run only on the one reader thread, unsynchronized.
  */
 object DiscordIpc {
 
@@ -59,6 +63,9 @@ object DiscordIpc {
     /** How long to wait between pipe probes while Discord is not there. */
     private const val RETRY_MILLIS = 15_000L
 
+    /** How long Discord may take to answer the handshake before the pipe counts as half open. */
+    private const val HANDSHAKE_TIMEOUT_MILLIS = 2_000L
+
     private val logger = LeiCraftClient.LOGGER
 
     /** This process id, part of every command frame. */
@@ -66,7 +73,9 @@ object DiscordIpc {
 
     @Volatile private var running = false
     @Volatile private var appId = ""
-    @Volatile private var fatal = false
+
+    /** The app id Discord rejected; resets only when the id changes. */
+    @Volatile private var rejectedAppId: String? = null
     @Volatile private var announcedMissing = false
 
     /** The activity to show; null means "clear". */
@@ -77,22 +86,33 @@ object DiscordIpc {
     private val lock = Any()
     private var connection: Connection? = null
 
+    /** The session's one pump thread; [ensurePump] respawns it if it ever dies. */
+    @Volatile private var pump: Thread? = null
+
     // -- game side ------------------------------------------------------------
 
     /**
      * Starts talking to Discord, if that is not already happening. Calling it
-     * again with a changed app id reconnects.
+     * again with a changed app id reconnects; the same id Discord rejected
+     * stays rejected, so toggling the setting does not restart the reject loop.
      */
     fun start(newAppId: String) {
         if (newAppId.isBlank()) return
-        appId = newAppId
-        if (running) return
+        if (newAppId != appId) {
+            appId = newAppId
+            rejectedAppId = null
+        }
         running = true
-        fatal = false
-        announcedMissing = false
+        ensurePump()
+    }
+
+    @Synchronized
+    private fun ensurePump() {
+        if (pump?.isAlive == true) return
         Thread({ pumpLoop() }, "LeiCraftClient Discord RPC").apply {
             isDaemon = true
             start()
+            pump = this
         }
     }
 
@@ -107,19 +127,33 @@ object DiscordIpc {
     }
 
     /**
-     * Stops and closes. A clear is sent best effort first, so Discord drops
-     * the presence instead of waiting for the pipe to time out.
+     * Stops and closes. From the calling thread this is only flag flips: a
+     * pipe write can park for good on a wedged Discord, so the clear and the
+     * close run on a throwaway thread and never hang the caller -- which is
+     * the render thread when the options screen toggles the setting.
      */
     fun stop() {
         running = false
-        synchronized(lock) {
-            connection?.let { conn ->
-                runCatching { conn.pipe.sendCommand("CLEAR_ACTIVITY", null) }
-                conn.close()
-            }
+        activity = null
+        fresh = false
+        teardownAsync()
+    }
+
+    /** Takes the connection out and clears and closes it off to the side. */
+    private fun teardownAsync() {
+        val conn = synchronized(lock) {
+            val taken = connection
             connection = null
-            activity = null
-            fresh = false
+            taken
+        } ?: return
+        Thread({
+            // Best effort: with the clear Discord drops the presence right
+            // away, and on the pipe break otherwise.
+            runCatching { conn.pipe.sendCommand("CLEAR_ACTIVITY", null) }
+            conn.close()
+        }, "LeiCraftClient Discord RPC teardown").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -127,29 +161,38 @@ object DiscordIpc {
 
     private fun pumpLoop() {
         var lastAttempt = 0L
-        while (running) {
-            if (fatal) {
-                running = false
-                return
-            }
+        while (true) {
             val currentAppId = appId
+            if (!running || currentAppId == rejectedAppId) {
+                // Stopped or rejected: drop a leftover connection and idle
+                // until start() runs again, with a different id if rejected.
+                teardownAsync()
+                sleep()
+                continue
+            }
             // A config change reconnects right away rather than on the retry timer.
             synchronized(lock) { connection?.takeIf { it.appId != currentAppId } }?.let {
                 lastAttempt = 0
                 drop(it)
             }
-            if (synchronized(lock) { connection } == null) {
+            val conn = synchronized(lock) { connection }
+            if (conn == null) {
                 val now = System.currentTimeMillis()
                 if (now - lastAttempt >= RETRY_MILLIS) {
                     lastAttempt = now
                     connect(currentAppId)
                 }
-                sleep()
-                continue
-            }
-            if (fresh) {
+            } else if (!conn.ready) {
+                // The pipe opened but Discord never answered the handshake; a
+                // half-open pipe would swallow every write, so drop it and
+                // try again later.
+                if (System.currentTimeMillis() - conn.openedAt > HANDSHAKE_TIMEOUT_MILLIS) {
+                    lastAttempt = System.currentTimeMillis()
+                    logger.info("Discord did not answer the handshake; will retry")
+                    drop(conn)
+                }
+            } else if (fresh) {
                 fresh = false
-                val conn = synchronized(lock) { connection } ?: continue
                 val current = activity
                 runCatching {
                     conn.pipe.sendCommand(if (current != null) "SET_ACTIVITY" else "CLEAR_ACTIVITY", current)
@@ -175,19 +218,29 @@ object DiscordIpc {
                 pipe.close()
                 continue
             }
-            synchronized(lock) { connection = conn }
+            // A stop() that lands mid-probe would otherwise resurrect the
+            // connection right after teardown, so publish under the lock only
+            // while still running.
+            val published = synchronized(lock) {
+                if (running) {
+                    connection = conn
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!published) {
+                pipe.close()
+                return
+            }
             Thread({ readLoop(conn) }, "LeiCraftClient Discord RPC reader").apply {
                 isDaemon = true
                 start()
             }
-            // Re-show whatever the game last wanted; app id changes and
-            // reconnects both want that.
-            runCatching {
-                val current = activity
-                if (current != null) conn.pipe.sendCommand("SET_ACTIVITY", current)
-            }
             announcedMissing = false
-            logger.info("Discord Rich Presence connected (app {})", appId)
+            // Whether Discord is really there shows in the reader, when it
+            // answers the handshake.
+            logger.debug("Opened Discord IPC pipe {}", path)
             return
         }
         if (announcedMissing) {
@@ -202,12 +255,13 @@ object DiscordIpc {
         try {
             while (true) {
                 val frame = conn.pipe.receive() ?: break
+                if (frame.opcode == OP_CLOSE) {
+                    handleClose(frame)
+                    break
+                }
+                alive(conn)
                 when (frame.opcode) {
                     OP_PING -> conn.pipe.send(OP_PONG, frame.payload)
-                    OP_CLOSE -> {
-                        handleClose(frame)
-                        break
-                    }
                     OP_FRAME -> logError(frame)
                 }
             }
@@ -215,6 +269,15 @@ object DiscordIpc {
             // Discord exited or the pipe broke; the pump reconnects.
         }
         drop(conn)
+    }
+
+    /** The first frame back proves the handshake went through; only then does the pump send activity. */
+    private fun alive(conn: Connection) {
+        if (conn.ready) return
+        conn.ready = true
+        // A new connection means Discord is showing nothing yet.
+        fresh = true
+        logger.info("Discord Rich Presence connected (app {})", conn.appId)
     }
 
     /** [close] is idempotent; double closes between reader, pump and stop are fine. */
@@ -231,14 +294,15 @@ object DiscordIpc {
         runCatching { Thread.sleep(LOOP_MILLIS) }
     }
 
-    /** Logs a CLOSE frame; a rejected app id stops the retry loop for good. */
+    /** Logs a CLOSE frame; a rejected app id stops the retries until the id changes. */
     private fun handleClose(frame: Frame) {
         val message = runCatching { JsonParser.parseString(frame.payload).asJsonObject }
             .getOrNull()
             ?.get("message")
             ?.takeIf { it.isJsonPrimitive }?.asString
-        if (message != null && message.contains("client id", ignoreCase = true)) {
-            fatal = true
+        // "client_id" with an underscore is the same rejection.
+        if (message != null && message.replace('_', ' ').contains("client id", ignoreCase = true)) {
+            rejectedAppId = appId
             running = false
             logger.warn("Discord rejected the app id ({}); check discordAppId in the config", message)
         } else {
@@ -249,7 +313,8 @@ object DiscordIpc {
     private fun logError(frame: Frame) {
         val root = runCatching { JsonParser.parseString(frame.payload).asJsonObject }.getOrNull() ?: return
         if ("ERROR" == root.get("evt")?.takeIf { it.isJsonPrimitive }?.asString) {
-            val message = root.getAsJsonObject("data")?.get("message")?.asString
+            val message = root.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
             logger.warn("Discord rejected the activity: {}", message ?: root)
         }
     }
@@ -330,7 +395,11 @@ object DiscordIpc {
 
     private fun nonce(): String = UUID.randomUUID().toString()
 
+    /** One connection; [ready] flips once Discord answers, so a half-open pipe never looks connected. */
     private class Connection(val pipe: Pipe, val appId: String) {
+        @Volatile var ready = false
+        val openedAt = System.currentTimeMillis()
+
         fun close() = pipe.close()
     }
 
@@ -363,7 +432,14 @@ object DiscordIpc {
         private val channel = SocketChannel.open(StandardProtocolFamily.UNIX)
 
         init {
-            channel.connect(UnixDomainSocketAddress.of(path))
+            try {
+                channel.connect(UnixDomainSocketAddress.of(path))
+            } catch (t: Throwable) {
+                // Probes fail every 15 seconds while Discord is away; without
+                // this the socket fd leaks on each one.
+                runCatching { channel.close() }
+                throw t
+            }
         }
 
         override fun send(opcode: Int, payload: String) = synchronized(this) {

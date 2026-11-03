@@ -46,8 +46,10 @@ object RichPresence {
     /** Registers the event hooks; call once from the client entrypoint. */
     fun register() {
         ClientTickEvents.END_CLIENT_TICK.register { _ -> tick() }
-        ClientPlayConnectionEvents.JOIN.register { _, _, _ -> refresh() }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> refresh() }
+        // JOIN and DISCONNECT fire on the netty event loop; the game state
+        // sampled here belongs to the render thread (AGENTS.md).
+        ClientPlayConnectionEvents.JOIN.register { _, _, _ -> Minecraft.getInstance().execute { refresh() } }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> Minecraft.getInstance().execute { refresh() } }
         ClientLifecycleEvents.CLIENT_STOPPING.register { _ -> DiscordIpc.stop() }
     }
 
