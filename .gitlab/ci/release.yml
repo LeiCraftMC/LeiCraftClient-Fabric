@@ -12,6 +12,8 @@
 release:upload:
   stage: release
   image: eclipse-temurin:25-jdk
+  tags:
+    - glar-linux-medium-amd64
   variables:
     PACKAGE_REGISTRY: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/leicraftclient"
   before_script:
