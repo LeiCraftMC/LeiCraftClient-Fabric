@@ -1,14 +1,13 @@
 package de.leicraftmc.leicraftclient.client.discord
 
 import de.leicraftmc.leicraftclient.client.LeiCraftClient
+import de.leicraftmc.leicraftclient.client.api.LeiCraftApi
 import de.leicraftmc.leicraftclient.client.config.ClientConfig
 import de.leicraftmc.leicraftclient.client.profiles.OwnPlayer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.Minecraft
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 /**
  * Discord Rich Presence, the LunarClient/LabyMod way: the desktop Discord app
@@ -69,6 +68,9 @@ object RichPresence {
     fun refresh() {
         if (!ClientConfig.discordRichPresenceEnabled) {
             lastFrame = null
+            // Without this, re-enabling in the same scene would show the
+            // disabled time as elapsed.
+            sceneKey = null
             DiscordIpc.stop()
             return
         }
@@ -95,7 +97,7 @@ object RichPresence {
         val buttons = listOf(
             PresencePayload.Button(
                 label = "View Profile",
-                url = "${ClientConfig.websiteUrl}/players/${encode(OwnPlayer.name())}",
+                url = "${ClientConfig.websiteUrl}/players/${LeiCraftApi.encode(OwnPlayer.name())}",
             ),
             PresencePayload.Button(
                 label = "Download Client",
@@ -134,27 +136,17 @@ object RichPresence {
     }
 
     /**
-     * `<online> of <max> players` from the server-list entry the client pinged,
-     * or the count the tab list knows, for servers joined without a server-list
-     * entry. Null hands the state line to the plain server address.
+     * `<online> of <max> players`. The online count comes from the tab list,
+     * which is live, because the server-list entry's ping snapshot freezes at
+     * whatever the list ping saw and is never refreshed in game; the snapshot
+     * only fills the max. Null hands the state line to the plain server
+     * address.
      */
     private fun playerCount(minecraft: Minecraft): String? {
-        val players = minecraft.currentServer?.players ?: return onlinePlayers(minecraft)
-        val online = players.online()
-        val max = players.max()
-        return when {
-            online > 0 && max > 0 -> "$online of $max players"
-            online > 0 -> "$online players online"
-            else -> onlinePlayers(minecraft)
-        }
+        val online = minecraft.connection?.onlinePlayers?.size ?: return null
+        if (online <= 0) return null
+        val max = minecraft.currentServer?.players?.max() ?: 0
+        return if (max > 0) "$online of $max players" else "$online players online"
     }
 
-    private fun onlinePlayers(minecraft: Minecraft): String? =
-        minecraft.connection?.onlinePlayers?.size
-            ?.takeIf { it > 0 }
-            ?.let { "$it players online" }
-
-    /** Player names are URL-safe in practice; dev accounts (`--username`) can hold anything. */
-    private fun encode(name: String): String =
-        URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20")
 }

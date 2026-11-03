@@ -130,4 +130,25 @@ class PresencePayloadTest {
         )
         assertFalse(activity.has("buttons"))
     }
+
+    @Test
+    fun `a blank large text alone leaves assets out`() {
+        val activity = build(
+            PresencePayload.Content(details = "d", state = null, startSeconds = null, largeText = "   "),
+        )
+        assertFalse(activity.has("assets"))
+    }
+
+    @Test
+    fun `an uppercase URL scheme is accepted`() {
+        val activity = build(
+            PresencePayload.Content(
+                details = "d",
+                state = null,
+                startSeconds = null,
+                buttons = listOf(PresencePayload.Button("Site", "HTTPS://client.leicraftmc.de")),
+            ),
+        )
+        assertEquals("HTTPS://client.leicraftmc.de", buttons(activity)[0].asJsonObject.get("url").asString)
+    }
 }

@@ -270,6 +270,7 @@ object LeiCraftApi {
         uri.takeIf { it.scheme == "https" || it.scheme == "http" }
     }.getOrNull()
 
-    private fun encode(value: String): String =
+    /** URL-encodes a path segment; the query-style `+` becomes `%20`. */
+    fun encode(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20")
 }

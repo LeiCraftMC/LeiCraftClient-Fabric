@@ -37,8 +37,11 @@ import java.util.UUID
  *
  * Windows named pipes are full duplex -- reads and writes on one handle,
  * which `RandomAccessFile` provides, do not share state the way they would on
- * a file. Writes are serialized between the pump, the reader (its pongs) and
- * the teardown thread; reads run only on the one reader thread, unsynchronized.
+ * a file. But the handle is synchronous: a read parked waiting for Discord
+ * makes every concurrent write wait behind it for good, so the reader naps
+ * until `length()` shows a whole frame buffered and only then reads. Writes
+ * are serialized between the pump, the reader (its pongs) and the teardown
+ * thread; reads run only on the one reader thread, unsynchronized.
  */
 object DiscordIpc {
 
@@ -65,6 +68,12 @@ object DiscordIpc {
 
     /** How long Discord may take to answer the handshake before the pipe counts as half open. */
     private const val HANDSHAKE_TIMEOUT_MILLIS = 2_000L
+
+    /** How long the Windows reader naps between checks for buffered frames. */
+    private const val POLL_MILLIS = 50L
+
+    /** Discord's documented CLOSE code for an invalid client id. */
+    private const val REJECTED_APP_ID_CLOSE_CODE: Int = 4004
 
     private val logger = LeiCraftClient.LOGGER
 
@@ -297,15 +306,14 @@ object DiscordIpc {
 
     /** Logs a CLOSE frame; a rejected app id stops the retries until the id changes. */
     private fun handleClose(frame: Frame) {
-        val message = runCatching { JsonParser.parseString(frame.payload).asJsonObject }
-            .getOrNull()
-            ?.get("message")
-            ?.takeIf { it.isJsonPrimitive }?.asString
-        // "client_id" with an underscore is the same rejection.
-        if (message != null && message.replace('_', ' ').contains("client id", ignoreCase = true)) {
+        val root = runCatching { JsonParser.parseString(frame.payload).asJsonObject }.getOrNull()
+        val message = root?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
+        // The close code is the contract; the message wording is Discord's to change.
+        val code = root?.get("code")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
+        if (code == REJECTED_APP_ID_CLOSE_CODE) {
             rejectedAppId = appId
             running = false
-            logger.warn("Discord rejected the app id ({}); check discordAppId in the config", message)
+            logger.warn("Discord rejected the app id ({}); check discordAppId in the config", message ?: "close code $code")
         } else {
             logger.info("Discord closed the RPC pipe: {}", message ?: "(unknown reason)")
         }
@@ -352,22 +360,21 @@ object DiscordIpc {
         return buffer.array()
     }
 
-    /** Parses an encoded frame; null when it is short or clipped. */
+    /** Parses an encoded frame; null when it is short, clipped or implausible. */
     fun decodeFrame(frame: ByteArray): Frame? {
         if (frame.size < HEADER_BYTES) return null
-        val header = ByteBuffer.wrap(frame, 0, HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-        val opcode = header.int
-        val length = header.int
-        if (length < 0 || frame.size - HEADER_BYTES < length) return null
-        return Frame(opcode, String(frame, HEADER_BYTES, length, StandardCharsets.UTF_8))
+        val length = runCatching { lengthOf(frame) }.getOrNull() ?: return null
+        if (frame.size - HEADER_BYTES < length) return null
+        return Frame(opcodeOf(frame), String(frame, HEADER_BYTES, length, StandardCharsets.UTF_8))
     }
 
     // -- pipes ----------------------------------------------------------------
 
     /**
      * Where Discord's pipe lives: `\\.\pipe\discord-ipc-0..9` on Windows; on
-     * Unix, `discord-ipc-0..9` under the runtime dir, falling back to the temp
-     * dirs, exactly the search the official client libraries do.
+     * Unix, `discord-ipc-0..9` under the Flatpak runtime dir, the runtime dir
+     * itself, then the temp dirs -- exactly the search the official client
+     * libraries do.
      */
     fun pipePaths(
         osName: String = System.getProperty("os.name") ?: "",
@@ -376,12 +383,17 @@ object DiscordIpc {
         if (osName.lowercase().contains("win")) {
             return (0 until PIPE_COUNT).map { "\\\\.\\pipe\\discord-ipc-$it" }
         }
-        val dirs = listOf("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP")
-            .mapNotNull { env(it) }
-            .map { it.trim().trimEnd('/') }
-            .plus("/tmp")
-            .filter { it.isNotEmpty() }
-            .distinct()
+        val runtimeDir = env("XDG_RUNTIME_DIR")?.trim()?.trimEnd('/').orEmpty()
+        val dirs = buildList {
+            // The Flatpak sandbox exposes Discord's pipes under its app dir,
+            // and the official client libraries look there first.
+            if (runtimeDir.isNotEmpty()) {
+                add("$runtimeDir/app/com.discordapp.Discord")
+                add(runtimeDir)
+            }
+            addAll(listOf("TMPDIR", "TMP", "TEMP").mapNotNull { env(it)?.trim()?.trimEnd('/') })
+            add("/tmp")
+        }.filter { it.isNotEmpty() }.distinct()
         return dirs.flatMap { dir -> (0 until PIPE_COUNT).map { "$dir/discord-ipc-$it" } }
     }
 
@@ -409,18 +421,32 @@ object DiscordIpc {
         fun close() = pipe.close()
     }
 
+    /**
+     * The synchronous handle Windows hands `RandomAccessFile` serializes its
+     * I/O: a read parked waiting for Discord makes every concurrent write
+     * wait behind it for good -- verified against a live Discord -- and the
+     * reader would otherwise sit in `readFully` for most of its life. So it
+     * naps until `length()`, which on a named pipe reports the bytes waiting,
+     * shows a whole frame buffered, and only then reads, which returns
+     * immediately. [close] flips [closed] first, so a napping reader stops
+     * within one nap instead of leaking behind a handle close.
+     */
     private class WindowsPipe(path: String) : Pipe {
         private val file = RandomAccessFile(path, "rw")
+
+        @Volatile private var closed = false
 
         override fun send(opcode: Int, payload: String) = synchronized(this) {
             file.write(encodeFrame(opcode, payload.toByteArray(StandardCharsets.UTF_8)))
         }
 
         override fun receive(): Frame? {
-            val header = ByteArray(HEADER_BYTES)
             try {
+                if (!waitUntil(HEADER_BYTES)) return null
+                val header = ByteArray(HEADER_BYTES)
                 file.readFully(header)
                 val length = lengthOf(header)
+                if (!waitUntil(length)) return null
                 val payload = ByteArray(length)
                 file.readFully(payload)
                 return Frame(opcodeOf(header), String(payload, StandardCharsets.UTF_8))
@@ -429,8 +455,19 @@ object DiscordIpc {
             }
         }
 
+        /** Naps until [bytes] are buffered on the pipe; false once [close] ran. */
+        private fun waitUntil(bytes: Int): Boolean {
+            while (!closed && file.length() < bytes) {
+                runCatching { Thread.sleep(POLL_MILLIS) }
+            }
+            return !closed
+        }
+
         override fun close() {
-            synchronized(this) { runCatching { file.close() } }
+            synchronized(this) {
+                closed = true
+                runCatching { file.close() }
+            }
         }
     }
 

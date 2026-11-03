@@ -49,10 +49,13 @@ object PresencePayload {
         if (content.startSeconds != null) {
             add("timestamps", JsonObject().apply { addProperty("start", content.startSeconds) })
         }
-        if (content.largeImage != null || content.largeText != null) {
+        // Guard on the cut values, so a blank large text cannot produce an
+        // empty assets object.
+        val largeText = cut(content.largeText)
+        if (content.largeImage != null || largeText != null) {
             add("assets", JsonObject().apply {
                 content.largeImage?.let { addProperty("large_image", it) }
-                cut(content.largeText)?.let { addProperty("large_text", it) }
+                largeText?.let { addProperty("large_text", it) }
             })
         }
         val buttons = buttons(content.buttons)
@@ -70,7 +73,7 @@ object PresencePayload {
             val label = button.label.trim()
             val url = button.url.trim()
             if (label.isEmpty() || url.length > MAX_URL_LENGTH) continue
-            if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+            if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) continue
             add(
                 JsonObject().apply {
                     addProperty("label", label.take(MAX_LABEL_LENGTH))

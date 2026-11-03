@@ -80,15 +80,12 @@ class LeiCraftOptionsScreen(private val parent: Screen?) : Screen(TITLE) {
             rebuildWidgets()
         })
         rows.addChild(
-            Button.builder(CommonComponents.optionStatus(DISCORD_RICH_PRESENCE, ClientConfig.discordRichPresenceEnabled)) {
+            toggle(DISCORD_RICH_PRESENCE, ClientConfig.discordRichPresenceEnabled, BUTTON_WIDTH_FULL) {
                 ClientConfig.discordRichPresenceEnabled = !ClientConfig.discordRichPresenceEnabled
                 ClientConfig.save()
                 RichPresence.refresh()
                 rebuildWidgets()
-            }
-                .width(BUTTON_WIDTH_FULL)
-                .tooltip(Tooltip.create(DISCORD_RICH_PRESENCE_TOOLTIP))
-                .build(),
+            }.also { it.setTooltip(Tooltip.create(DISCORD_RICH_PRESENCE_TOOLTIP)) },
             COLUMNS,
         )
 
@@ -189,9 +186,9 @@ class LeiCraftOptionsScreen(private val parent: Screen?) : Screen(TITLE) {
         )
     }
 
-    private fun toggle(label: Component, on: Boolean, onPress: () -> Unit): Button =
+    private fun toggle(label: Component, on: Boolean, width: Int = BUTTON_WIDTH_HALF, onPress: () -> Unit): Button =
         Button.builder(CommonComponents.optionStatus(label, on)) { onPress() }
-            .width(BUTTON_WIDTH_HALF)
+            .width(width)
             .build()
 
     /**

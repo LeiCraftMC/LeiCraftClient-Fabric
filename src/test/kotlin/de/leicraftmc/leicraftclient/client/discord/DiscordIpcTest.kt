@@ -26,10 +26,14 @@ class DiscordIpcTest {
     }
 
     @Test
-    fun `a short or clipped frame is rejected`() {
+    fun `a short, clipped or implausible frame is rejected`() {
         assertNull(DiscordIpc.decodeFrame("1234567".toByteArray()))
         val bytes = DiscordIpc.encodeFrame(DiscordIpc.OP_FRAME, "abc".toByteArray())
         bytes[4] = 10 // header promises a longer payload than it has
+        assertNull(DiscordIpc.decodeFrame(bytes))
+        bytes[7] = -1 // a negative length is a desynchronization, not data
+        assertNull(DiscordIpc.decodeFrame(bytes))
+        bytes[7] = 1 // so is an absurdly large one
         assertNull(DiscordIpc.decodeFrame(bytes))
     }
 
@@ -73,10 +77,12 @@ class DiscordIpcTest {
     }
 
     @Test
-    fun `unix pipes prefer the runtime dir, then tmp`() {
+    fun `unix pipes prefer the flatpak dir, then the runtime dir, then tmp`() {
         val paths = DiscordIpc.pipePaths("Linux", { key -> if (key == "XDG_RUNTIME_DIR") "/run/user/1000" else null })
         assertEquals(
-            (0..9).map { "/run/user/1000/discord-ipc-$it" } + (0..9).map { "/tmp/discord-ipc-$it" },
+            (0..9).map { "/run/user/1000/app/com.discordapp.Discord/discord-ipc-$it" } +
+                (0..9).map { "/run/user/1000/discord-ipc-$it" } +
+                (0..9).map { "/tmp/discord-ipc-$it" },
             paths,
         )
     }

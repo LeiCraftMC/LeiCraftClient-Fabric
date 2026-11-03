@@ -57,6 +57,15 @@ class ClientConfigTest {
     fun `a blank discord app id falls back to the default`() {
         assertEquals(ClientConfig.DEFAULT_DISCORD_APP_ID, snapshot("""{}""").discordAppId)
         assertEquals(ClientConfig.DEFAULT_DISCORD_APP_ID, snapshot("""{"discordAppId": " "}""").discordAppId)
+        // A blank id in an otherwise complete file is written back too, so the
+        // file stops disagreeing with what runs.
+        val full = snapshot(
+            """{"apiBaseUrl":"https://api.client.leicraftmc.de","websiteUrl":"https://client.leicraftmc.de",
+               "capesEnabled":true,"cosmeticsEnabled":true,"accountServicesEnabled":true,"cacheSeconds":600,
+               "discordRichPresenceEnabled":true,"discordAppId":" "}""",
+        )
+        assertEquals(ClientConfig.DEFAULT_DISCORD_APP_ID, full.discordAppId)
+        assertTrue(full.migrated, "the rewritten id is written back")
     }
 
     @Test

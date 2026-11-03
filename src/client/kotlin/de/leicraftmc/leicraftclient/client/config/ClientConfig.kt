@@ -50,6 +50,7 @@ object ClientConfig {
                 val storedApi = root.string("apiBaseUrl")
                 val api = ClientConfig.migrateApiBaseUrl(storedApi)
                 val storedAppId = root.string("discordAppId").orEmpty().trim()
+                val appId = storedAppId.ifEmpty { DEFAULT_DISCORD_APP_ID }
                 return Snapshot(
                     apiBaseUrl = api,
                     websiteUrl = (root.string("websiteUrl") ?: DEFAULT_WEBSITE).trim().trimEnd('/')
@@ -60,9 +61,12 @@ object ClientConfig {
                     cacheSeconds = root.long("cacheSeconds", DEFAULT_CACHE_SECONDS).coerceAtLeast(MIN_CACHE_SECONDS),
                     discordRichPresenceEnabled = root.bool("discordRichPresenceEnabled", true),
                     // Blank would read as "disabled" later with no reason given; put the default back.
-                    discordAppId = storedAppId.ifEmpty { DEFAULT_DISCORD_APP_ID },
-                    // Missing keys are written back too, so the file lists every option.
+                    discordAppId = appId,
+                    // Missing keys and the replaced app id are written back too,
+                    // so the file lists every option and stops differing from
+                    // what actually runs.
                     migrated = storedApi != null && storedApi.trim().trimEnd('/') != api ||
+                        storedAppId != appId ||
                         KEYS.any { !root.has(it) },
                 )
             }
