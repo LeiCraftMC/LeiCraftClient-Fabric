@@ -194,6 +194,7 @@ object DiscordIpc {
             } else if (fresh) {
                 fresh = false
                 val current = activity
+                logger.debug("Presence update: {}", current)
                 runCatching {
                     conn.pipe.sendCommand(if (current != null) "SET_ACTIVITY" else "CLEAR_ACTIVITY", current)
                 }.onFailure { drop(conn) }
@@ -262,7 +263,7 @@ object DiscordIpc {
                 alive(conn)
                 when (frame.opcode) {
                     OP_PING -> conn.pipe.send(OP_PONG, frame.payload)
-                    OP_FRAME -> logError(frame)
+                    OP_FRAME -> logFrame(frame)
                 }
             }
         } catch (e: IOException) {
@@ -310,12 +311,17 @@ object DiscordIpc {
         }
     }
 
-    private fun logError(frame: Frame) {
+    /** Logs the answers Discord sends back: rejections at warn, command acks at debug. */
+    private fun logFrame(frame: Frame) {
         val root = runCatching { JsonParser.parseString(frame.payload).asJsonObject }.getOrNull() ?: return
-        if ("ERROR" == root.get("evt")?.takeIf { it.isJsonPrimitive }?.asString) {
+        val evt = root.get("evt")?.takeIf { it.isJsonPrimitive }?.asString
+        if (evt == "ERROR") {
             val message = root.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
                 ?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
             logger.warn("Discord rejected the activity: {}", message ?: root)
+        } else {
+            // A SET_ACTIVITY ack is the proof the presence is really live.
+            logger.debug("Discord RPC answer: {}", frame.payload)
         }
     }
 

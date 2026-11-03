@@ -20,8 +20,9 @@ import java.nio.charset.StandardCharsets
  * [sample] reads the game state on the client thread and hands the activity to
  * [DiscordIpc], whose own threads do the pipe work; nothing here blocks on
  * Discord. Sampling runs on join, on disconnect and every five seconds (the
- * player counts drift), and a frame is only sent when it changed, so an
- * unchanged state costs nothing.
+ * player counts drift); a frame is sent when it changed, plus once a minute
+ * unchanged, so another RPC client on the machine cannot leave a stale
+ * activity on top of ours.
  *
  * The buttons and the logo come from the mod's Discord application
  * ([ClientConfig.discordAppId]); the logo is the art asset named
@@ -36,8 +37,14 @@ object RichPresence {
     /** How often the presence is re-sampled, in game ticks (20 per second). */
     private const val REFRESH_INTERVAL_TICKS = 100
 
+    /** How long an unchanged frame may sit before it is sent again anyway. */
+    private const val RESEND_MILLIS = 60_000L
+
     private var ticks = 0
     private var lastFrame: String? = null
+
+    /** When the last frame went to [DiscordIpc], for the unchanged-frame re-send. */
+    private var lastSendMs = 0L
 
     /** Which activity the elapsed timer belongs to; a change resets it. */
     private var sceneKey: String? = null
@@ -71,8 +78,10 @@ object RichPresence {
 
         val activity = PresencePayload.activity(sample(Minecraft.getInstance()))
         val frame = activity.toString()
-        if (frame == lastFrame) return
+        val now = System.currentTimeMillis()
+        if (frame == lastFrame && now - lastSendMs < RESEND_MILLIS) return
         lastFrame = frame
+        lastSendMs = now
         DiscordIpc.setActivity(activity)
     }
 
