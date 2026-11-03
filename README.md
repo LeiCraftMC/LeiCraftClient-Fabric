@@ -28,6 +28,10 @@ API's OpenAPI document at `/docs/v1/openapi`. The OptiFine-style V1 routes
   to the release page. Stable versions are only offered stable releases;
   pre-releases are offered anything newer. The version also shows in the
   options screen and the window title (`LeiCraftClient 2.0.0 | Minecraft* 26.3`).
+- **Discord Rich Presence** — the Discord desktop app shows what you are
+  playing: *In the Main Menu*, the singleplayer world, or the current server
+  with its player count, plus the elapsed time and the client logo, and with
+  two buttons — the player's profile on the website and the client download.
 
 The options screen is reached from the *LeiCraftClient* button on the title
 screen (below Realms, or below Mod Menu's *Mods*) and in the pause menu.
@@ -93,6 +97,36 @@ selection right away. *Save* replaces the loadout; *Cancel* or Esc discards it.
 The preview shows the outer skin layers as set in *Skin Customization*, and
 works from the title screen too, where it draws your account's skin.
 
+### Discord Rich Presence
+
+With the desktop Discord app running, the mod publishes a presence under its
+Discord application (`discordAppId` in the config): *In the Main Menu* on the
+menus, *Playing Singleplayer* with the world name, or *Playing `<server>`* with
+the player count, plus the elapsed time since it opened or since the server was
+joined. Two buttons ride along — *View Profile* to the player's page on the
+website (`<websiteUrl>/players/<name>`, the same `players` page it links out to)
+and *Download Client* to `<websiteUrl>/download`.
+
+The connection goes through Discord's own local IPC pipe, so no server, no
+library and no native code is involved; the protocol (~200 lines, in
+`DiscordIpc`) probes the pipes, retries while the desktop app is not running
+(resuming once it starts), and reconnects when Discord restarts. Discord in a
+browser has no pipe, so the presence simply stays absent there.
+
+Two things the mod's own code cannot do:
+
+- **The logo is an art asset.** Upload it in the
+  [Discord developer portal](https://discord.com/developers/applications) under
+  Rich Presence → Art Assets with the name `leicraft` (the key is
+  `LARGE_IMAGE_KEY` in `RichPresence`); without it the presence shows without an
+  image.
+- **Buttons are for verified applications.** Discord only renders presence
+  buttons for apps with the *verified* badge (Rich Presence → the app's
+  verification); until then, only the text shows.
+
+`discordRichPresenceEnabled` (options screen toggle and config) turns it off;
+it also stops connecting to Discord then, and it clears the presence.
+
 ### Commands
 
 Client-side only:
@@ -130,8 +164,8 @@ own cosmetics still show up for anyone who has it.
 
 The mod is built for Fabric only. Its Fabric surface is small, though — three
 plain `@Inject` mixins on vanilla methods and a handful of Fabric API hooks
-(render layer, screen and tick events, client lifecycle, client commands) — so
-loaders that can run Fabric mods should be able to load it. Neither of the
+(render layer, screen, tick, connection and lifecycle events, client commands)
+— so loaders that can run Fabric mods should be able to load it. Neither of the
 setups below has been tested yet.
 
 **Quilt — should work.** Quilt Loader runs Fabric mods directly. Install these
@@ -177,6 +211,10 @@ The guiding constraint was **minimum maintenance per Minecraft update**.
   tab-list badge (`PlayerTabOverlay#getNameForDisplay`).
 - **Cosmetics need no mixin at all.** They register through Fabric's
   `LivingEntityRenderLayerRegistrationCallback`.
+- **No Discord RPC library.** The rich presence pipe protocol is two ints and a
+  JSON payload per frame, implemented in ~200 lines with `java.nio` — no native
+  library to ship and no third-party dependency that Minecraft updates could
+  break. The payload building and the frame codec are pure and unit-tested.
 - **No OpenGL.** Geometry goes through `submitCustomGeometry` and vanilla's
   `VertexConsumer`/`RenderType`, so the Vulkan transition in 26.4+ should not
   break it.
@@ -228,13 +266,18 @@ src/client/kotlin/.../client/
   update/
     UpdateCheck.kt           one release check per start -> options screen
     ReleaseSelector.kt       which release counts as an update (SemVer)
+  discord/
+    RichPresence.kt          game state -> presence (menus, world, server)
+    DiscordIpc.kt            the IPC pipe protocol to the desktop Discord app
+    PresencePayload.kt       activity JSON and Discord's field limits (pure)
 src/client/java/.../mixin/client/
   AbstractClientPlayerMixin.java   cape swap (mixins must be Java)
   PlayerTabOverlayMixin.java       tab-list badge
   MinecraftTitleMixin.java         window title (client name + version)
 src/test/kotlin/...              CPM transform, API parsing, batching, variants,
                                  asset hashing, config migration, wardrobe rules,
-                                 menu layout, update selection
+                                 menu layout, update selection, presence payload,
+                                 RPC framing and pipe discovery
 src/test/resources/api/          real API responses used as fixtures
 src/test/resources/gitlab/       the real GitLab release list
 ```
@@ -344,6 +387,8 @@ has **no `mappings` dependency**, and uses plain `implementation` rather than
 | `cosmeticsEnabled` | `true` | render cosmetics |
 | `accountServicesEnabled` | `true` | sign in with the Minecraft session (linking, wardrobe); `false` = only read public profiles |
 | `cacheSeconds` | `600` | how long a fetched profile stays valid (minimum 30) |
+| `discordRichPresenceEnabled` | `true` | show what you are playing in the Discord desktop app |
+| `discordAppId` | `1006198534581796945` | the Discord application the presence is published under |
 
 A config still pointing at the V1 backend (`https://capesapi.leicraftmc.de`) is
 moved to the new default on load, and missing keys are written back.
@@ -406,6 +451,8 @@ In rough order of likelihood to break:
 4. `ClientAuth` — the handshake uses `Minecraft.services().sessionService()`
    (authlib `SessionService.joinServer`) and `Minecraft.getUser()`.
 5. `MainClient` — Fabric renames its rendering callbacks occasionally.
+6. `DiscordIpc` / `RichPresence` — Fabric renames its client lifecycle and
+   connection events once in a while; the pipe protocol itself does not change.
 
 `CpmParser` depends on no Minecraft types, so it should never need touching;
 its tests run on a plain JVM.

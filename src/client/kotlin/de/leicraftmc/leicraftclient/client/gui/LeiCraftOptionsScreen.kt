@@ -6,6 +6,7 @@ import de.leicraftmc.leicraftclient.client.assets.AssetCache
 import de.leicraftmc.leicraftclient.client.auth.AccountLinking
 import de.leicraftmc.leicraftclient.client.auth.ClientAuth
 import de.leicraftmc.leicraftclient.client.config.ClientConfig
+import de.leicraftmc.leicraftclient.client.discord.RichPresence
 import de.leicraftmc.leicraftclient.client.profiles.PlayerProfiles
 import de.leicraftmc.leicraftclient.client.update.UpdateCheck
 import net.minecraft.ChatFormatting
@@ -78,6 +79,18 @@ class LeiCraftOptionsScreen(private val parent: Screen?) : Screen(TITLE) {
             ClientConfig.save()
             rebuildWidgets()
         })
+        rows.addChild(
+            Button.builder(CommonComponents.optionStatus(DISCORD_RICH_PRESENCE, ClientConfig.discordRichPresenceEnabled)) {
+                ClientConfig.discordRichPresenceEnabled = !ClientConfig.discordRichPresenceEnabled
+                ClientConfig.save()
+                RichPresence.refresh()
+                rebuildWidgets()
+            }
+                .width(BUTTON_WIDTH_FULL)
+                .tooltip(Tooltip.create(DISCORD_RICH_PRESENCE_TOOLTIP))
+                .build(),
+            COLUMNS,
+        )
 
         rows.addChild(
             Button.builder(RELOAD) { reloadEverything() }.width(BUTTON_WIDTH_FULL).build(),
@@ -208,6 +221,8 @@ class LeiCraftOptionsScreen(private val parent: Screen?) : Screen(TITLE) {
         val RELOAD: Component = Component.translatable("leicraftclient.options.reload")
         val WEBSITE: Component = Component.translatable("leicraftclient.options.website")
         val UPDATE_TOOLTIP: Component = Component.translatable("leicraftclient.options.update.tooltip")
+        val DISCORD_RICH_PRESENCE: Component = Component.translatable("leicraftclient.options.discord_rich_presence")
+        val DISCORD_RICH_PRESENCE_TOOLTIP: Component = Component.translatable("leicraftclient.options.discord_rich_presence.tooltip")
         val ACCOUNT_HEADER: Component = Component.translatable("leicraftclient.account.header")
         val ACCOUNT_SERVICES: Component = Component.translatable("leicraftclient.options.account_services")
         val ACCOUNT_SERVICES_TOOLTIP: Component = Component.translatable("leicraftclient.options.account_services.tooltip")

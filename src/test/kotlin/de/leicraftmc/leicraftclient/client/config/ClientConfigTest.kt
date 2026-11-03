@@ -22,6 +22,8 @@ class ClientConfigTest {
         assertEquals(120L, migrated.cacheSeconds)
         assertEquals(ClientConfig.DEFAULT_WEBSITE, migrated.websiteUrl)
         assertTrue(migrated.accountServicesEnabled)
+        assertTrue(migrated.discordRichPresenceEnabled)
+        assertEquals(ClientConfig.DEFAULT_DISCORD_APP_ID, migrated.discordAppId)
     }
 
     @Test
@@ -42,10 +44,19 @@ class ClientConfigTest {
     fun `a current config needs no rewrite`() {
         val current = snapshot(
             """{"apiBaseUrl":"https://api.client.leicraftmc.de","websiteUrl":"https://client.leicraftmc.de",
-               "capesEnabled":true,"cosmeticsEnabled":true,"accountServicesEnabled":false,"cacheSeconds":600}""",
+               "capesEnabled":true,"cosmeticsEnabled":true,"accountServicesEnabled":false,"cacheSeconds":600,
+               "discordRichPresenceEnabled":false,"discordAppId":"12345"}""",
         )
         assertFalse(current.migrated)
         assertFalse(current.accountServicesEnabled)
+        assertFalse(current.discordRichPresenceEnabled)
+        assertEquals("12345", current.discordAppId)
+    }
+
+    @Test
+    fun `a blank discord app id falls back to the default`() {
+        assertEquals(ClientConfig.DEFAULT_DISCORD_APP_ID, snapshot("""{}""").discordAppId)
+        assertEquals(ClientConfig.DEFAULT_DISCORD_APP_ID, snapshot("""{"discordAppId": " "}""").discordAppId)
     }
 
     @Test
@@ -60,7 +71,14 @@ class ClientConfigTest {
 
     @Test
     fun `snapshots round-trip`() {
-        val original = ClientConfig.Snapshot(apiBaseUrl = "http://localhost:12551", cacheSeconds = 90, cosmeticsEnabled = false)
+        val original = ClientConfig.Snapshot(
+            apiBaseUrl = "http://localhost:12551",
+            websiteUrl = "http://localhost:8080",
+            cacheSeconds = 90,
+            cosmeticsEnabled = false,
+            discordRichPresenceEnabled = false,
+            discordAppId = "12345",
+        )
         val reread = ClientConfig.Snapshot.fromJson(original.toJson())
         assertEquals(original, reread)
     }

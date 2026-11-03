@@ -23,6 +23,12 @@ object ClientConfig {
     const val DEFAULT_CACHE_SECONDS: Long = 600
     const val MIN_CACHE_SECONDS: Long = 30
 
+    /**
+     * The id of the Discord application the Rich Presence is published under;
+     * its logo is the `leicraft` art asset in the developer portal.
+     */
+    const val DEFAULT_DISCORD_APP_ID: String = "1006198534581796945"
+
     /** The V1 OptiFine-style backend; configs written by older builds still point at it. */
     private const val LEGACY_API_BASE = "https://capesapi.leicraftmc.de"
 
@@ -34,6 +40,8 @@ object ClientConfig {
         val cosmeticsEnabled: Boolean = true,
         val accountServicesEnabled: Boolean = true,
         val cacheSeconds: Long = DEFAULT_CACHE_SECONDS,
+        val discordRichPresenceEnabled: Boolean = true,
+        val discordAppId: String = DEFAULT_DISCORD_APP_ID,
         /** True when an old value was rewritten, so the file should be saved back. */
         val migrated: Boolean = false,
     ) {
@@ -41,6 +49,7 @@ object ClientConfig {
             fun fromJson(root: JsonObject): Snapshot {
                 val storedApi = root.string("apiBaseUrl")
                 val api = ClientConfig.migrateApiBaseUrl(storedApi)
+                val storedAppId = root.string("discordAppId").orEmpty().trim()
                 return Snapshot(
                     apiBaseUrl = api,
                     websiteUrl = (root.string("websiteUrl") ?: DEFAULT_WEBSITE).trim().trimEnd('/')
@@ -49,6 +58,9 @@ object ClientConfig {
                     cosmeticsEnabled = root.bool("cosmeticsEnabled", true),
                     accountServicesEnabled = root.bool("accountServicesEnabled", true),
                     cacheSeconds = root.long("cacheSeconds", DEFAULT_CACHE_SECONDS).coerceAtLeast(MIN_CACHE_SECONDS),
+                    discordRichPresenceEnabled = root.bool("discordRichPresenceEnabled", true),
+                    // Blank would read as "disabled" later with no reason given; put the default back.
+                    discordAppId = storedAppId.ifEmpty { DEFAULT_DISCORD_APP_ID },
                     // Missing keys are written back too, so the file lists every option.
                     migrated = storedApi != null && storedApi.trim().trimEnd('/') != api ||
                         KEYS.any { !root.has(it) },
@@ -58,6 +70,7 @@ object ClientConfig {
             private val KEYS = listOf(
                 "apiBaseUrl", "websiteUrl", "capesEnabled", "cosmeticsEnabled",
                 "accountServicesEnabled", "cacheSeconds",
+                "discordRichPresenceEnabled", "discordAppId",
             )
         }
 
@@ -68,6 +81,8 @@ object ClientConfig {
             addProperty("cosmeticsEnabled", cosmeticsEnabled)
             addProperty("accountServicesEnabled", accountServicesEnabled)
             addProperty("cacheSeconds", cacheSeconds)
+            addProperty("discordRichPresenceEnabled", discordRichPresenceEnabled)
+            addProperty("discordAppId", discordAppId)
         }
     }
 
@@ -93,6 +108,13 @@ object ClientConfig {
 
     /** How long a fetched player profile stays valid, in seconds. */
     var cacheSeconds: Long = DEFAULT_CACHE_SECONDS
+        private set
+
+    /** Whether the desktop Discord app shows what the player is doing. Toggled from the options screen. */
+    var discordRichPresenceEnabled: Boolean = true
+
+    /** The Discord application the rich presence is published under. */
+    var discordAppId: String = DEFAULT_DISCORD_APP_ID
         private set
 
     private val path: Path
@@ -139,6 +161,8 @@ object ClientConfig {
             cosmeticsEnabled = cosmeticsEnabled,
             accountServicesEnabled = accountServicesEnabled,
             cacheSeconds = cacheSeconds,
+            discordRichPresenceEnabled = discordRichPresenceEnabled,
+            discordAppId = discordAppId,
         )
         try {
             Files.createDirectories(path.parent)
@@ -155,6 +179,8 @@ object ClientConfig {
         cosmeticsEnabled = snapshot.cosmeticsEnabled
         accountServicesEnabled = snapshot.accountServicesEnabled
         cacheSeconds = snapshot.cacheSeconds
+        discordRichPresenceEnabled = snapshot.discordRichPresenceEnabled
+        discordAppId = snapshot.discordAppId
     }
 }
 

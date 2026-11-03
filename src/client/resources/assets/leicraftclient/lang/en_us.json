@@ -8,6 +8,8 @@
   "leicraftclient.options.version": "Version %s",
   "leicraftclient.options.update": "Update available: %s",
   "leicraftclient.options.update.tooltip": "Opens the release page, where the new version can be downloaded.",
+  "leicraftclient.options.discord_rich_presence": "Discord Rich Presence",
+  "leicraftclient.options.discord_rich_presence.tooltip": "Shows on Discord what you are playing, with buttons to your LeiCraft profile and the client download. Needs the desktop Discord app; in the browser it cannot reach Discord.",
   "leicraftclient.options.account_services": "Account",
   "leicraftclient.options.account_services.tooltip": "Sign in to LeiCraft Client with your Minecraft session (needed for linking and the wardrobe). When off, the mod only shows other players' capes and cosmetics.",
 

@@ -1,8 +1,9 @@
 # AGENTS.md
 
 LeiCraftClient — a client-side Fabric mod for Minecraft 26.3 that renders LeiCraft
-capes and cosmetics, links Minecraft accounts to LeiCraft accounts and offers an
-in-game wardrobe, all through the LeiCraft Client API V2
+capes and cosmetics, links Minecraft accounts to LeiCraft accounts, offers an
+in-game wardrobe and shows what the player is doing on Discord (Rich Presence),
+all through the LeiCraft Client API V2
 (`https://api.client.leicraftmc.de`). The API contract is
 `../API-Server/docs/client-integration.md`; exact schemas are in the API's
 `/docs/v1/openapi`.
@@ -17,7 +18,8 @@ Kotlin are the ones that matter here:
   its state `private`, the direct equivalent of the guide's `static` classes
   (`DB`, `Logger`, `ConfigHandler`). Applies to `LeiCraftApi`, `BackendGate`,
   `ClientAuth`, `AccountLinking`, `PlayerProfiles`, `AssetCache`, `TextureStore`,
-  `ClientConfig`, `CpmParser`, `Notices`, `LeiCraftCommands`.
+  `ClientConfig`, `CpmParser`, `Notices`, `LeiCraftCommands`, `RichPresence`,
+  `DiscordIpc`.
 - **Namespace-for-types.** A service's types are nested inside it rather than
   scattered across the package — `CpmModel.Node`, `ApiModels.PlayerProfile`,
   `ClientAuth.State`, `ClientAuth.StoredSession`, `PlayerProfiles.Loaded`,
@@ -58,6 +60,7 @@ Under `src/client/kotlin/de/leicraftmc/leicraftclient/client/`:
 | `gui` | options screen, `WardrobeScreen`, `WardrobeSelection` (pure rules), `MenuEntry` (title-screen and pause-menu button) with `MenuLayout` (pure), tab icon, `Notices` |
 | `command` | `/leicraftclient` with `status`, `link`, `wardrobe` |
 | `update` | `UpdateCheck` (one GitLab release lookup per start, `available` flow for the options screen), `ReleaseSelector` (pure: SemVer via Fabric Loader, stable versions only get stable releases) |
+| `discord` | `RichPresence` (samples the game state on the client thread; menus / singleplayer / current server, plus profile and download buttons), `DiscordIpc` (the IPC pipe protocol to the desktop Discord app; all pipe I/O on its own threads), `PresencePayload` (pure: activity JSON clamped to Discord's field limits) |
 
 Rules of thumb:
 
@@ -77,7 +80,8 @@ Rules of thumb:
   `Notices.nextTick` (the chat screen closes itself right after the command).
 - **Pure logic stays Minecraft-free** (`LookupBatch`, `VariantSelector`,
   `AssetIntegrity`, `WardrobeSelection`, `ApiResult`, `ApiModels`,
-  `ClientConfig.Snapshot`), so it is unit-tested on a plain JVM.
+  `ClientConfig.Snapshot`, `PresencePayload`, `DiscordIpc`'s frame codec and
+  pipe discovery), so it is unit-tested on a plain JVM.
 
 ## Tests
 
