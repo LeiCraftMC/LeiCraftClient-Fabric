@@ -8,33 +8,34 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * `gitlab/releases.json` is the real answer of the Fabric project's
- * `GET /api/v4/projects/:id/releases`, unedited.
+ * `api/releases.json` matches the LeiCraft API's public `GET /v1/releases`
+ * (the envelope with `data`), which is what the update check reads.
  */
 class ReleaseSelectorTest {
 
     private fun release(version: String) = ApiModels.Release(version, "https://example.invalid/$version")
 
     @Test
-    fun `reads tags without the v and the release page`() {
-        val releases = ApiModels.Release.readList(JsonParser.parseString(Fixtures.text("gitlab/releases.json")))
+    fun `reads the version and the website page`() {
+        val releases = Fixtures.ok("releases", ApiModels.Release::readList)
 
         assertEquals(listOf("2.0.0-pre.2", "2.0.0-pre.1"), releases.map { it.version })
-        assertEquals("https://git.leicraftmc.de/LeiCraftMC/LeiCraftClient/Fabric/-/releases/v2.0.0-pre.2", releases.first().url)
+        assertEquals("http://localhost:12332/download#v2.0.0-pre.2", releases.first().url)
     }
 
     @Test
-    fun `skips upcoming releases`() {
+    fun `skips entries without a version or page`() {
         val json = """[
-            {"tag_name": "v3.0.0", "upcoming_release": true, "_links": {"self": "https://example.invalid/3"}},
-            {"tag_name": "v2.0.0", "upcoming_release": false, "_links": {"self": "https://example.invalid/2"}}
+            {"version": "3.0.0", "page_url": "https://example.invalid/3"},
+            {"version": "2.0.0", "page_url": null},
+            {"title": "no version in this entry", "page_url": "https://example.invalid/none"}
         ]"""
-        assertEquals(listOf("2.0.0"), ApiModels.Release.readList(JsonParser.parseString(json)).map { it.version })
+        assertEquals(listOf("3.0.0"), ApiModels.Release.readList(JsonParser.parseString(json)).map { it.version })
     }
 
     @Test
     fun `offers the newest release above the running one`() {
-        val releases = ApiModels.Release.readList(JsonParser.parseString(Fixtures.text("gitlab/releases.json")))
+        val releases = Fixtures.ok("releases", ApiModels.Release::readList)
 
         assertEquals("2.0.0-pre.2", ReleaseSelector.newer("2.0.0-pre.1", releases)?.version)
         assertNull(ReleaseSelector.newer("2.0.0-pre.2", releases), "already on the newest")

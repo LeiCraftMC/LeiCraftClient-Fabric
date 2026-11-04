@@ -22,12 +22,12 @@ API's OpenAPI document at `/docs/v1/openapi`. The OptiFine-style V1 routes
 - **Wardrobe** — once linked, pick a cape and up to ten cosmetics, with a live
   preview, and save them as the loadout (options screen or
   `/leicraftclient wardrobe`).
-- **Update notice** — once per game start the mod reads the
-  [releases](https://git.leicraftmc.de/LeiCraftMC/LeiCraftClient/Fabric/-/releases)
-  and, if there is a newer version, the options screen offers it with a button
-  to the release page. Stable versions are only offered stable releases;
-  pre-releases are offered anything newer. The version also shows in the
-  options screen and the window title (`LeiCraftClient 2.0.0 | Minecraft* 26.3`).
+- **Update notice** — once per game start the mod reads the release list from
+  the API (`GET /v1/releases`, the same the website's download page shows) and,
+  if there is a newer version, the options screen offers it with a button to
+  the release's page on the website. Stable versions are only offered stable
+  releases; pre-releases are offered anything newer. The version also shows in
+  the options screen and the window title (`LeiCraftClient 2.0.0 | Minecraft* 26.3`).
 - **Discord Rich Presence** — the Discord desktop app shows what you are
   playing: *In the Main Menu*, the singleplayer world, or the current server
   with its player count, plus the elapsed time and the client logo, and with
@@ -140,8 +140,9 @@ Client-side only:
 ## Requirements
 
 Client-side only — nothing to install on the server. Grab the jar from the
-[releases](https://git.leicraftmc.de/LeiCraftMC/LeiCraftClient/Fabric/-/releases)
-and drop it in `.minecraft/mods/` together with these:
+[download page](https://client.leicraftmc.de/download) (also on
+[Modrinth](https://modrinth.com/mod/leicraftclient)) and drop it in
+`.minecraft/mods/` together with these:
 
 | Dependency | Version | Notes |
 | --- | --- | --- |

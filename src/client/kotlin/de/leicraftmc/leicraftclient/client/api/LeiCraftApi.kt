@@ -3,7 +3,6 @@ package de.leicraftmc.leicraftclient.client.api
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import de.leicraftmc.leicraftclient.client.LeiCraftClient
 import de.leicraftmc.leicraftclient.client.auth.ClientAuth
 import de.leicraftmc.leicraftclient.client.config.ClientConfig
@@ -91,19 +90,11 @@ object LeiCraftApi {
     }
 
     /**
-     * The mod's releases, newest first, from the public GitLab project the
-     * jars are published to. The LeiCraft API has no version endpoint; this
-     * is the same list the release pipeline writes to.
+     * The mod's published releases, newest first, from the public
+     * `GET /v1/releases` — the same list the website's download page shows.
      */
     suspend fun releases(): ApiResult<List<ApiModels.Release>> =
-        when (val result = download(RELEASES_URL, MAX_RELEASES_BYTES)) {
-            is ApiResult.Error -> result
-            is ApiResult.Ok -> try {
-                ApiResult.Ok(ApiModels.Release.readList(JsonParser.parseString(String(result.data, StandardCharsets.UTF_8))), "")
-            } catch (e: Exception) {
-                ApiResult.Error(200, "Malformed release list: ${e.message ?: e.javaClass.simpleName}")
-            }
-        }
+        send(Method.GET, RELEASES_PATH, null, null, ApiModels.Release::readList)
 
     // -- handshake (no session yet) -------------------------------------------
 
@@ -169,11 +160,8 @@ object LeiCraftApi {
 
     private const val LOOKUP_PATH = "/v1/players/lookup"
 
-    private const val RELEASES_URL =
-        "https://git.leicraftmc.de/api/v4/projects/LeiCraftMC%2FLeiCraftClient%2FFabric/releases?per_page=20"
-
-    /** A page of 20 releases is a few dozen KB, most of it author and commit details. */
-    private const val MAX_RELEASES_BYTES = 1024 * 1024
+    /** `GET /v1/releases?…`: the public release list the update check reads. */
+    private const val RELEASES_PATH = "/v1/releases?order=newest&limit=20"
 
     /** The API caps wardrobe searches at 64 characters. */
     const val MAX_SEARCH_LENGTH = 64
