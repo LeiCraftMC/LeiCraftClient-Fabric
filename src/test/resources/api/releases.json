@@ -1,0 +1,27 @@
+{
+	"success": true,
+	"code": 200,
+	"message": "Releases retrieved successfully",
+	"data": [
+		{
+			"version": "2.0.0-pre.2",
+			"title": "Pre Release v2.0.0-pre.2",
+			"changelog": "## Fixes\n\n- Wardrobe: items on later pages kept their preview after a search.\n- Fixed a crash when a cosmetic's model file was missing.\n\n## New\n\n- In-game update notification for the options screen.",
+			"channel": "pre-release",
+			"published_at": 1793792745042,
+			"download_url": "https://gitlab.test/api/v4/projects/1/packages/generic/leicraftclient/2.0.0-pre.2/leicraftclient-2.0.0-pre.2.jar",
+			"modrinth_url": "https://modrinth.com/mod/leicraftclient/version/modrinth-2.0.0-pre.2",
+			"page_url": "http://localhost:12332/download#v2.0.0-pre.2"
+		},
+		{
+			"version": "2.0.0-pre.1",
+			"title": "LeiCraftClient v2.0.0-pre.1",
+			"changelog": "First pre-release of the rewritten client.",
+			"channel": "pre-release",
+			"published_at": 1793792745036,
+			"download_url": "https://gitlab.test/api/v4/projects/1/packages/generic/leicraftclient/2.0.0-pre.1/leicraftclient-2.0.0-pre.1.jar",
+			"modrinth_url": null,
+			"page_url": "http://localhost:12332/download#v2.0.0-pre.1"
+		}
+	]
+}

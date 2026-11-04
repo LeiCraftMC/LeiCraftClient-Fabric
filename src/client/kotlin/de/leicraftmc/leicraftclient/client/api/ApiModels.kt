@@ -262,17 +262,17 @@ object ApiModels {
     }
 
     /**
-     * A published release of the mod. Comes from the GitLab project that hosts
-     * the jars rather than from the LeiCraft API, so it is read from GitLab's
-     * release JSON, which has no envelope. [version] is the tag without its
-     * leading `v`; [url] is the release page.
+     * A published release of the mod, from the LeiCraft API's public
+     * `GET /v1/releases` (a release is only listed there once its build
+     * finished). [version] is the GitLab tag without its leading `v`;
+     * [url] is the release's page on the website, with the changelog and
+     * the direct download.
      */
     data class Release(val version: String, val url: String) {
         companion object {
-            /** Null for an upcoming release (`released_at` still in the future). */
             fun read(o: JsonObject): Release? {
-                if (o.present("upcoming_release")?.asBoolean == true) return null
-                return Release(o.str("tag_name").removePrefix("v"), o.obj("_links").str("self"))
+                if (o.strOrNull("version") == null || o.strOrNull("page_url") == null) return null
+                return Release(o.str("version"), o.str("page_url"))
             }
 
             fun readList(data: JsonElement?): List<Release> = data.array().items(::read).filterNotNull()
