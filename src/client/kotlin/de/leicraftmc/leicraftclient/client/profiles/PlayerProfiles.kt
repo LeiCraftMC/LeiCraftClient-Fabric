@@ -67,6 +67,10 @@ object PlayerProfiles {
         @Volatile
         var lastAccess: Long = 0
 
+        /** Bumped by [refresh]; the answer to a lookup sent before that is stale. */
+        @Volatile
+        var revision: Int = 0
+
         val queued = AtomicBoolean(false)
     }
 
@@ -159,18 +163,27 @@ object PlayerProfiles {
     /** Stores a known-good profile (e.g. right after saving the loadout) and re-fetches it. */
     fun put(uuid: UUID, name: String?, profile: ApiModels.PlayerProfile?) {
         val entry = entries.computeIfAbsent(uuid) { Entry() }
-        if (name != null) entry.name = name
-        entry.profile = profile
-        entry.lastAccess = System.currentTimeMillis()
-        refresh(uuid, name)
+        synchronized(entry) {
+            entry.profile = profile
+            refresh(uuid, entry, name)
+        }
     }
 
     /** Fetches the player again soon, keeping the current profile on screen meanwhile. */
     fun refresh(uuid: UUID, name: String?) {
         val entry = entries.computeIfAbsent(uuid) { Entry() }
+        synchronized(entry) { refresh(uuid, entry, name) }
+    }
+
+    /**
+     * The caller holds [entry]'s lock. A lookup already in flight may have
+     * been sent before whatever prompted this, so [finish] drops its answer.
+     */
+    private fun refresh(uuid: UUID, entry: Entry, name: String?) {
         if (name != null) entry.name = name
         entry.lastAccess = System.currentTimeMillis()
         entry.expiresAt = 0
+        entry.revision++
         enqueue(uuid, entry)
     }
 
@@ -208,10 +221,12 @@ object PlayerProfiles {
         if (BackendGate.backoffRemaining(LOOKUP_ROUTE) > 0) return
 
         val keys = mutableListOf<LookupBatch.Key>()
+        val revisions = HashMap<UUID, Int>()
         while (true) {
             val uuid = queue.poll() ?: break
             val entry = entries[uuid] ?: continue
             keys += LookupBatch.Key(uuid, entry.name)
+            revisions[uuid] = entry.revision
         }
 
         val now = System.currentTimeMillis()
@@ -220,7 +235,7 @@ object PlayerProfiles {
         // Players the API cannot know about (NPCs, nameless offline players).
         for (key in keys) {
             if (LookupBatch.modeFor(key.uuid, key.name) == LookupBatch.Mode.SKIP) {
-                settle(key.uuid, null, now + ttl)
+                settle(key.uuid, revisions[key.uuid], null, now + ttl)
             }
         }
 
@@ -230,7 +245,7 @@ object PlayerProfiles {
                 is ApiResult.Ok -> {
                     val answered = System.currentTimeMillis() + ttl
                     for ((uuid, profile) in LookupBatch.match(request, result.data)) {
-                        settle(uuid, profile, answered)
+                        settle(uuid, revisions[uuid], profile, answered)
                     }
                 }
                 is ApiResult.Error -> {
@@ -242,18 +257,32 @@ object PlayerProfiles {
                     val retryAt = System.currentTimeMillis() + minOf(ttl, FAILURE_RETRY_MS)
                     for (key in request.keys) {
                         // Keep whatever was shown before; only push the next attempt out.
-                        entries[key.uuid]?.let { it.expiresAt = retryAt; it.queued.set(false) }
+                        finish(key.uuid, revisions[key.uuid]) { it.expiresAt = retryAt }
                     }
                 }
             }
         }
     }
 
-    private fun settle(uuid: UUID, profile: ApiModels.PlayerProfile?, expiresAt: Long) {
+    private fun settle(uuid: UUID, sentRevision: Int?, profile: ApiModels.PlayerProfile?, expiresAt: Long) {
+        finish(uuid, sentRevision) {
+            it.profile = profile
+            it.expiresAt = expiresAt
+        }
+    }
+
+    /**
+     * Ends a lookup of [uuid] that was sent at [sentRevision]: [apply] takes its
+     * outcome, unless the player was refreshed while it was in flight. Then
+     * the outcome may predate that change (a loadout just saved), so it is
+     * dropped and the player is asked about again.
+     */
+    private inline fun finish(uuid: UUID, sentRevision: Int?, apply: (Entry) -> Unit) {
         val entry = entries[uuid] ?: return
-        entry.profile = profile
-        entry.expiresAt = expiresAt
-        entry.queued.set(false)
+        synchronized(entry) {
+            entry.queued.set(false)
+            if (entry.revision == sentRevision) apply(entry) else enqueue(uuid, entry)
+        }
     }
 
     private fun requeue(keys: List<LookupBatch.Key>) {

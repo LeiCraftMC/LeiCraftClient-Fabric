@@ -125,6 +125,20 @@ object ApiModels {
         }
     }
 
+    /**
+     * One page of the wardrobe. [items] are the entries that could be read;
+     * [count] is how many the API sent, which is what paging goes by: a
+     * dropped entry still takes up its place in the server's offsets.
+     */
+    data class WardrobePage(val items: List<WardrobeItem>, val count: Int) {
+        companion object {
+            fun read(data: JsonElement?): WardrobePage {
+                val array = data.array()
+                return WardrobePage(array.items(WardrobeItem::read), array.size())
+            }
+        }
+    }
+
     data class LoadoutCosmetic(
         val product: Product,
         /** Pinned variant, or null to pick by the wearer's skin model. */

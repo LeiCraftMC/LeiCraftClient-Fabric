@@ -1,5 +1,6 @@
 package de.leicraftmc.leicraftclient.client.api
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import de.leicraftmc.leicraftclient.client.Fixtures
 import java.util.UUID
@@ -106,6 +107,19 @@ class ApiModelsTest {
         assertEquals("exclusive", cosmetics[0].product.availability)
         assertNull(cosmetics[1].product.texture)
         assertEquals(listOf("Wide", "Slim"), cosmetics[1].product.variants.map { it.name })
+    }
+
+    @Test
+    fun `a wardrobe page counts dropped entries, so paging keeps the server's offsets`() {
+        val page = Fixtures.ok("wardrobe-cosmetics", ApiModels.WardrobePage::read)
+        assertEquals(2, page.count)
+        assertEquals(2, page.items.size)
+
+        val data = Fixtures.ok("wardrobe-cosmetics") { it!!.asJsonArray }
+        data.add(JsonObject())
+        val withBroken = ApiModels.WardrobePage.read(data)
+        assertEquals(3, withBroken.count)
+        assertEquals(listOf("Golden Crown", "Top Hat"), withBroken.items.map { it.product.name })
     }
 
     @Test

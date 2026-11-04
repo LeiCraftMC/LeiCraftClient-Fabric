@@ -59,6 +59,7 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
     private var searchDueAt = 0L
     private var selection: WardrobeSelection? = null
     private val items = mutableListOf<ApiModels.WardrobeItem>()
+    private var nextOffset = 0
     private var hasMore = false
     private var loadingItems = false
     private var requestGeneration = 0
@@ -180,13 +181,14 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
 
     private fun reloadItems() {
         items.clear()
+        nextOffset = 0
         hasMore = false
         list?.let { fillList(it, resetScroll = true) }
         fetchPage(offset = 0)
     }
 
     private fun loadMore() {
-        if (!loadingItems && hasMore) fetchPage(offset = items.size)
+        if (!loadingItems && hasMore) fetchPage(offset = nextOffset)
     }
 
     private fun fetchPage(offset: Int) {
@@ -204,9 +206,12 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
                 loadingItems = false
                 when (result) {
                     is ApiResult.Ok -> {
+                        val page = result.data
                         if (offset == 0) items.clear()
-                        items += result.data
-                        hasMore = result.data.size >= LeiCraftApi.WARDROBE_PAGE_SIZE
+                        items += page.items
+                        // By what the API sent, not what could be read; see WardrobePage.
+                        nextOffset = offset + page.count
+                        hasMore = page.count >= LeiCraftApi.WARDROBE_PAGE_SIZE
                         list?.let { fillList(it, resetScroll = offset == 0) }
                     }
                     is ApiResult.Error -> status = errorText(result)
@@ -224,20 +229,27 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
 
         LeiCraftClient.scope.launch {
             val result = LeiCraftApi.saveLoadout(current.toUpdate())
-            screenExecutor.execute {
+            // Not screenExecutor: that drops the task once this screen is
+            // closed, and the outcome of a save matters either way.
+            minecraft.execute {
                 saving = false
+                val open = minecraft.gui.screen() === this@WardrobeScreen
                 when (result) {
                     is ApiResult.Ok -> {
-                        PlayerProfiles.clearPreview()
+                        // Once closed, removed() has already dropped the preview,
+                        // and clearing again could drop a reopened wardrobe's.
+                        if (open) PlayerProfiles.clearPreview()
                         // Show the saved loadout right away; the refresh it also
                         // queues confirms it from the lookup a moment later.
                         OwnPlayer.applyLoadout(result.data)
                         Notices.toast(SAVED, null)
-                        minecraft.gui.setScreen(parent)
+                        if (open) minecraft.gui.setScreen(parent)
                     }
-                    is ApiResult.Error -> {
+                    is ApiResult.Error -> if (open) {
                         status = errorText(result)
                         updateButtons()
+                    } else {
+                        Notices.toast(SAVE_FAILED, errorText(result))
                     }
                 }
             }
@@ -606,6 +618,7 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
         val LOADING_SHORT: Component = Component.translatable("leicraftclient.wardrobe.loading_short")
         val SAVE: Component = Component.translatable("leicraftclient.wardrobe.save")
         val SAVED: Component = Component.translatable("leicraftclient.wardrobe.saved")
+        val SAVE_FAILED: Component = Component.translatable("leicraftclient.wardrobe.save_failed")
         val NO_CAPE: Component = Component.translatable("leicraftclient.wardrobe.no_cape")
         val DRAG_HINT: Component = Component.translatable("leicraftclient.wardrobe.drag_hint")
         val EQUIPPED: Component = Component.translatable("leicraftclient.wardrobe.equipped").withStyle(ChatFormatting.GREEN)

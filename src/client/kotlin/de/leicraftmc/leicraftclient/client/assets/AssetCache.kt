@@ -16,6 +16,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -104,8 +105,15 @@ object AssetCache {
 
         when (kind) {
             Kind.TEXTURE -> {
-                // On an IO thread, so waiting for the render thread is fine.
-                TextureStore.upload(ref.id, bytes).get(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                try {
+                    // On an IO thread, so waiting for the render thread is fine.
+                    TextureStore.upload(ref.id, bytes).get(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                } catch (e: ExecutionException) {
+                    // Same id, same bytes: it would fail to decode again, so stop
+                    // asking. TextureStore has logged why.
+                    retryAt[ref.id] = Long.MAX_VALUE
+                    return
+                }
             }
             Kind.MODEL -> {
                 val parsed = CpmParser.parse(String(bytes, StandardCharsets.UTF_8))

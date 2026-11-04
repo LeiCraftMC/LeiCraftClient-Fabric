@@ -62,7 +62,11 @@ object LeiCraftApi {
         return send(Method.POST, LOOKUP_PATH, body, null, ApiModels.PlayerProfile::readList)
     }
 
-    /** Downloads an asset's bytes (no envelope; assets are plain files). */
+    /**
+     * Downloads an asset's bytes (no envelope; assets are plain files). The
+     * body is streamed and cut off after [maxBytes], so an oversized answer is
+     * never held in memory whole.
+     */
     suspend fun download(url: String, maxBytes: Int): ApiResult<ByteArray> {
         val uri = resolve(url) ?: return ApiResult.Error(ApiResult.NETWORK_ERROR, "Invalid asset URL")
         return BackendGate.withPermit {
@@ -73,13 +77,20 @@ object LeiCraftApi {
                         .header("User-Agent", userAgent)
                         .GET()
                         .build()
-                    val response = http.send(request, HttpResponse.BodyHandlers.ofByteArray())
-                    val bytes = response.body()
-                    when {
-                        response.statusCode() !in 200..299 -> ApiResult.Error(response.statusCode(), "HTTP ${response.statusCode()}")
-                        bytes == null -> ApiResult.Error(response.statusCode(), "Empty response")
-                        bytes.size > maxBytes -> ApiResult.Error(response.statusCode(), "Asset too large (${bytes.size} bytes)")
-                        else -> ApiResult.Ok(bytes, "")
+                    val response = http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+                    val status = response.statusCode()
+                    // Closing the stream early abandons the rest of the transfer.
+                    response.body().use { body ->
+                        if (status !in 200..299) {
+                            ApiResult.Error(status, "HTTP $status")
+                        } else {
+                            val bytes = body.readNBytes(maxBytes + 1)
+                            if (bytes.size > maxBytes) {
+                                ApiResult.Error(status, "Asset too large (over $maxBytes bytes)")
+                            } else {
+                                ApiResult.Ok(bytes, "")
+                            }
+                        }
                     }
                 } catch (e: IOException) {
                     ApiResult.Error(ApiResult.NETWORK_ERROR, e.message ?: e.javaClass.simpleName)
@@ -145,8 +156,8 @@ object LeiCraftApi {
         search: String?,
         offset: Int,
         limit: Int = WARDROBE_PAGE_SIZE,
-    ): ApiResult<List<ApiModels.WardrobeItem>> =
-        client(Method.GET, wardrobePath(type, search, offset, limit), null, ApiModels.WardrobeItem::readList)
+    ): ApiResult<ApiModels.WardrobePage> =
+        client(Method.GET, wardrobePath(type, search, offset, limit), null, ApiModels.WardrobePage::read)
 
     suspend fun loadout(): ApiResult<ApiModels.Loadout> =
         client(Method.GET, "/v1/client/loadout", null, ApiModels.Loadout::read)

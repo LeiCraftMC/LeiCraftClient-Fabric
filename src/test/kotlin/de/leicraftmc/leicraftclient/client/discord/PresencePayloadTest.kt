@@ -67,6 +67,23 @@ class PresencePayloadTest {
     }
 
     @Test
+    fun `cutting never splits a surrogate pair`() {
+        // The emoji's two chars straddle the limit, so it is dropped whole.
+        val text = "x".repeat(PresencePayload.MAX_TEXT_LENGTH - 1) + "😀" + "tail"
+        val label = "y".repeat(PresencePayload.MAX_LABEL_LENGTH - 1) + "😀"
+        val activity = build(
+            PresencePayload.Content(
+                details = text,
+                state = null,
+                startSeconds = null,
+                buttons = listOf(PresencePayload.Button(label, "https://example.org")),
+            ),
+        )
+        assertEquals("x".repeat(PresencePayload.MAX_TEXT_LENGTH - 1), activity.get("details").asString)
+        assertEquals("y".repeat(PresencePayload.MAX_LABEL_LENGTH - 1), buttons(activity)[0].asJsonObject.get("label").asString)
+    }
+
+    @Test
     fun `there are at most two buttons`() {
         val activity = build(
             PresencePayload.Content(

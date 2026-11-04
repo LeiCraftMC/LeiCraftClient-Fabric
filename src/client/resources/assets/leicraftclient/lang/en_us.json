@@ -53,6 +53,7 @@
   "leicraftclient.wardrobe.saving": "Saving…",
   "leicraftclient.wardrobe.save": "Save",
   "leicraftclient.wardrobe.saved": "Loadout saved",
+  "leicraftclient.wardrobe.save_failed": "Loadout not saved",
   "leicraftclient.wardrobe.no_cape": "No cape",
   "leicraftclient.wardrobe.drag_hint": "Drag to turn",
   "leicraftclient.wardrobe.equipped": "Equipped",

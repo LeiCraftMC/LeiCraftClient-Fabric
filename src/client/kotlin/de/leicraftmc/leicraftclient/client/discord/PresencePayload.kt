@@ -76,7 +76,7 @@ object PresencePayload {
             if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) continue
             add(
                 JsonObject().apply {
-                    addProperty("label", label.take(MAX_LABEL_LENGTH))
+                    addProperty("label", label.clamp(MAX_LABEL_LENGTH))
                     addProperty("url", url)
                 },
             )
@@ -87,6 +87,16 @@ object PresencePayload {
     private fun cut(text: String?): String? {
         val trimmed = text?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
-        return trimmed.take(MAX_TEXT_LENGTH)
+        return trimmed.clamp(MAX_TEXT_LENGTH)
+    }
+
+    /**
+     * At most [max] UTF-16 chars, never ending on the first half of a
+     * surrogate pair: Discord rejects the activity over a lone surrogate.
+     */
+    private fun String.clamp(max: Int): String {
+        if (length <= max) return this
+        val end = if (this[max - 1].isHighSurrogate()) max - 1 else max
+        return substring(0, end)
     }
 }
