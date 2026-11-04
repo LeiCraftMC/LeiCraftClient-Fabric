@@ -51,6 +51,16 @@ class PresencePayloadTest {
     }
 
     @Test
+    fun `one-character text is left out`() {
+        // Discord rejects the whole activity over a one-character state.
+        val activity = build(PresencePayload.Content(details = "Playing Singleplayer", state = " A ", startSeconds = null, largeText = "x"))
+        assertEquals("Playing Singleplayer", activity.get("details").asString)
+        assertFalse(activity.has("state"))
+        assertFalse(activity.has("assets"))
+        assertEquals("AB", build(PresencePayload.Content(details = null, state = "AB", startSeconds = null)).get("state").asString)
+    }
+
+    @Test
     fun `text fields are cut to the limit`() {
         val long = "x".repeat(300)
         val activity = build(

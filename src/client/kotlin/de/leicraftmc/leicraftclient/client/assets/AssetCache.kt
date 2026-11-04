@@ -17,7 +17,6 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
 
 /**
  * Capes, cosmetic models and cosmetic textures, by asset id.
@@ -46,8 +45,6 @@ object AssetCache {
 
     /** A download whose bytes did not match the id; the server would have to fix it. */
     private const val RETRY_AFTER_MISMATCH_MS = 10 * 60_000L
-
-    private const val UPLOAD_TIMEOUT_SECONDS = 15L
 
     private val models = ConcurrentHashMap<String, CpmModel>()
     private val loading: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -106,9 +103,12 @@ object AssetCache {
         when (kind) {
             Kind.TEXTURE -> {
                 try {
-                    // On an IO thread, so waiting for the render thread is fine.
-                    TextureStore.upload(ref.id, bytes).get(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    // On an IO thread, so waiting for the render thread is
+                    // fine; TextureStore times a lost upload out.
+                    TextureStore.upload(ref.id, bytes).get()
                 } catch (e: ExecutionException) {
+                    // A lost or failed upload is retried after the usual delay.
+                    if (e.cause !is TextureStore.DecodeException) throw e
                     // Same id, same bytes: it would fail to decode again, so stop
                     // asking. TextureStore has logged why.
                     retryAt[ref.id] = Long.MAX_VALUE

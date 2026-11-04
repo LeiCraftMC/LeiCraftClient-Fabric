@@ -103,7 +103,9 @@ With the desktop Discord app running, the mod publishes a presence under its
 Discord application (`discordAppId` in the config): *In the Main Menu* on the
 menus, *Playing Singleplayer* with the world name, or *Playing `<server>`* with
 the player count, plus the elapsed time since it opened or since the server was
-joined. Two buttons ride along — *View Profile* to the player's page on the
+joined. `<server>` is the name from the server list (*Multiplayer* when there
+is none); the address is never sent, so a private or LAN server's IP stays
+private. Two buttons ride along — *View Profile* to the player's page on the
 website (`<websiteUrl>/players/<name>`, the same `players` page it links out to)
 and *Download Client* to `<websiteUrl>/download`.
 
@@ -113,16 +115,16 @@ library and no native code is involved; the protocol (~200 lines, in
 (resuming once it starts), and reconnects when Discord restarts. Discord in a
 browser has no pipe, so the presence simply stays absent there.
 
-Two things the mod's own code cannot do:
+Two things to know when checking it:
 
 - **The logo is an art asset.** Upload it in the
   [Discord developer portal](https://discord.com/developers/applications) under
   Rich Presence → Art Assets with the name `leicraft` (the key is
   `LARGE_IMAGE_KEY` in `RichPresence`); without it the presence shows without an
   image.
-- **Buttons are for verified applications.** Discord only renders presence
-  buttons for apps with the *verified* badge (Rich Presence → the app's
-  verification); until then, only the text shows.
+- **You never see your own buttons.** Discord hides presence buttons from the
+  player's own client; everyone else sees them. Check them from a second
+  account, not your own profile.
 
 `discordRichPresenceEnabled` (options screen toggle and config) turns it off;
 it also stops connecting to Discord then, and it clears the presence.
@@ -452,7 +454,7 @@ In rough order of likelihood to break:
    (authlib `SessionService.joinServer`) and `Minecraft.getUser()`.
 5. `MainClient` — Fabric renames its rendering callbacks occasionally.
 6. `DiscordIpc` / `RichPresence` — Fabric renames its client lifecycle and
-   connection events once in a while; the pipe protocol itself does not change.
+   tick events once in a while; the pipe protocol itself does not change.
 
 `CpmParser` depends on no Minecraft types, so it should never need touching;
 its tests run on a plain JVM.

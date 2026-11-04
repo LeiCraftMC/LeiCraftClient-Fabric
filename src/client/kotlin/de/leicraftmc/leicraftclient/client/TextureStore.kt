@@ -6,6 +6,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.Identifier
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * Registers downloaded PNGs with Minecraft's texture manager and hands back the
@@ -20,6 +21,16 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object TextureStore {
 
+    /**
+     * `Minecraft.disconnect` drops every queued render-thread task, a pending
+     * upload with it, and that upload's future would never complete. Past
+     * this it counts as lost, so the next try queues a fresh one.
+     */
+    private const val UPLOAD_TIMEOUT_SECONDS = 15L
+
+    /** The bytes are not a usable image; the same bytes would fail again. */
+    class DecodeException(cause: Throwable) : Exception(cause)
+
     private val registered = ConcurrentHashMap<String, Identifier>()
     private val inFlight = ConcurrentHashMap<String, CompletableFuture<Identifier>>()
 
@@ -29,36 +40,41 @@ object TextureStore {
     /**
      * Uploads [png] under [key], or returns the existing registration.
      *
-     * The returned future completes on the render thread. Callers on a
+     * The returned future completes on the render thread, or fails with a
+     * [DecodeException] for unusable bytes, or times out. Callers on a
      * background thread may block on it; callers on the render thread must not.
      */
     fun upload(key: String, png: ByteArray): CompletableFuture<Identifier> {
         registered[key]?.let { return CompletableFuture.completedFuture(it) }
 
-        return inFlight.computeIfAbsent(key) {
-            val future = CompletableFuture<Identifier>()
-            val client = Minecraft.getInstance()
-            client.execute {
-                try {
-                    val existing = registered[key]
-                    if (existing != null) {
-                        future.complete(existing)
-                        return@execute
-                    }
-                    val image = NativeImage.read(png)
-                    val id = Identifier.fromNamespaceAndPath(LeiCraftClient.MOD_ID, sanitise(key))
-                    client.textureManager.register(id, DynamicTexture({ key }, image))
-                    registered[key] = id
-                    future.complete(id)
-                } catch (e: Exception) {
-                    LeiCraftClient.LOGGER.warn("Could not decode texture {}", key, e)
-                    future.completeExceptionally(e)
-                } finally {
-                    inFlight.remove(key)
+        val future = CompletableFuture<Identifier>()
+        inFlight.putIfAbsent(key, future)?.let { return it }
+        future.orTimeout(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .whenComplete { _, _ -> inFlight.remove(key, future) }
+
+        val client = Minecraft.getInstance()
+        client.execute {
+            try {
+                val existing = registered[key]
+                if (existing != null) {
+                    future.complete(existing)
+                    return@execute
                 }
+                val image = try {
+                    NativeImage.read(png)
+                } catch (e: Exception) {
+                    throw DecodeException(e)
+                }
+                val id = Identifier.fromNamespaceAndPath(LeiCraftClient.MOD_ID, sanitise(key))
+                client.textureManager.register(id, DynamicTexture({ key }, image))
+                registered[key] = id
+                future.complete(id)
+            } catch (e: Exception) {
+                LeiCraftClient.LOGGER.warn("Could not upload texture {}", key, e)
+                future.completeExceptionally(e)
             }
-            future
         }
+        return future
     }
 
     /** Identifier paths only allow `[a-z0-9/._-]`; asset ids already fit, this is a guard. */

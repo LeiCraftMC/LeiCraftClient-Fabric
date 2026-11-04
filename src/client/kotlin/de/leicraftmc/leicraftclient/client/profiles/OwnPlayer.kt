@@ -36,10 +36,12 @@ object OwnPlayer {
         for (uuid in uuids()) PlayerProfiles.refresh(uuid, name)
     }
 
-    /** Shows [loadout] at once, before the refresh it also triggers comes back. */
-    fun applyLoadout(loadout: ApiModels.Loadout) {
-        val name = name()
-        for (uuid in uuids()) {
+    /**
+     * Shows [loadout] at once, before the refresh it also triggers comes back.
+     * Safe off the render thread when [uuids] and [name] were read on it.
+     */
+    fun applyLoadout(loadout: ApiModels.Loadout, uuids: Set<UUID> = uuids(), name: String = name()) {
+        for (uuid in uuids) {
             val previous = PlayerProfiles.profile(uuid, name)
             PlayerProfiles.put(uuid, name, profileOf(uuid, name, loadout, previous?.usesClient ?: true))
         }

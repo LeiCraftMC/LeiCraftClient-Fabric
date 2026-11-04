@@ -280,8 +280,15 @@ object PlayerProfiles {
     private inline fun finish(uuid: UUID, sentRevision: Int?, apply: (Entry) -> Unit) {
         val entry = entries[uuid] ?: return
         synchronized(entry) {
-            entry.queued.set(false)
-            if (entry.revision == sentRevision) apply(entry) else enqueue(uuid, entry)
+            if (entry.revision == sentRevision) {
+                apply(entry)
+                // Only now: profile() reads without the lock, and between the
+                // two it would see the old expiry unqueued and ask again.
+                entry.queued.set(false)
+            } else {
+                // Still marked queued; just back in line.
+                queue.add(uuid)
+            }
         }
     }
 

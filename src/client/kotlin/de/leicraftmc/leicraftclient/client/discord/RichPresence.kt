@@ -6,7 +6,6 @@ import de.leicraftmc.leicraftclient.client.config.ClientConfig
 import de.leicraftmc.leicraftclient.client.profiles.OwnPlayer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.minecraft.client.Minecraft
 
 /**
@@ -14,19 +13,21 @@ import net.minecraft.client.Minecraft
  * shows *In the Main Menu*, *Playing Singleplayer* with the world name, or
  * *Playing `<server>`* with its player count, plus the elapsed time, the
  * client logo, and two buttons -- the player's profile on the website and the
- * client download.
+ * client download. `<server>` is the server-list name, never the address: a
+ * friend's home server or a LAN IP is nobody else's business.
  *
  * [sample] reads the game state on the client thread and hands the activity to
  * [DiscordIpc], whose own threads do the pipe work; nothing here blocks on
- * Discord. Sampling runs on join, on disconnect and every five seconds (the
- * player counts drift); a frame is sent when it changed, plus once a minute
- * unchanged, so another RPC client on the machine cannot leave a stale
- * activity on top of ours.
+ * Discord. Sampling runs on the tick the player enters or leaves a world and
+ * every five seconds (the player counts drift); a frame is sent when it
+ * changed, plus once a minute unchanged, so another RPC client on the machine
+ * cannot leave a stale activity on top of ours.
  *
  * The buttons and the logo come from the mod's Discord application
  * ([ClientConfig.discordAppId]); the logo is the art asset named
- * [LARGE_IMAGE_KEY] there. Discord only renders buttons for verified
- * applications, and only the desktop app has an IPC pipe.
+ * [LARGE_IMAGE_KEY] there. Discord hides the buttons from the player's own
+ * client -- everyone else sees them -- and only the desktop app has an IPC
+ * pipe.
  */
 object RichPresence {
 
@@ -40,6 +41,7 @@ object RichPresence {
     private const val RESEND_MILLIS = 60_000L
 
     private var ticks = 0
+    private var inWorld = false
     private var lastFrame: String? = null
 
     /** When the last frame went to [DiscordIpc], for the unchanged-frame re-send. */
@@ -51,11 +53,7 @@ object RichPresence {
 
     /** Registers the event hooks; call once from the client entrypoint. */
     fun register() {
-        ClientTickEvents.END_CLIENT_TICK.register { _ -> tick() }
-        // JOIN and DISCONNECT fire on the netty event loop; the game state
-        // sampled here belongs to the render thread (AGENTS.md).
-        ClientPlayConnectionEvents.JOIN.register { _, _, _ -> Minecraft.getInstance().execute { refresh() } }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> Minecraft.getInstance().execute { refresh() } }
+        ClientTickEvents.END_CLIENT_TICK.register { client -> tick(client) }
         ClientLifecycleEvents.CLIENT_STOPPING.register { _ -> DiscordIpc.stop() }
     }
 
@@ -74,9 +72,7 @@ object RichPresence {
             DiscordIpc.stop()
             return
         }
-        val appId = ClientConfig.discordAppId
-        if (appId.isBlank()) return
-        DiscordIpc.start(appId)
+        DiscordIpc.start(ClientConfig.discordAppId)
 
         val activity = PresencePayload.activity(sample(Minecraft.getInstance()))
         val frame = activity.toString()
@@ -87,9 +83,17 @@ object RichPresence {
         DiscordIpc.setActivity(activity)
     }
 
-    private fun tick() {
-        if (ticks++ % REFRESH_INTERVAL_TICKS != 0) return
-        refresh()
+    /**
+     * Entering or leaving a world shows at once. Fabric's connection events
+     * cannot do that: DISCONNECT fires while the player is still set, and the
+     * disconnect then drops every queued task.
+     */
+    private fun tick(minecraft: Minecraft) {
+        val due = ticks++ % REFRESH_INTERVAL_TICKS == 0
+        val nowInWorld = minecraft.player != null
+        val changed = nowInWorld != inWorld
+        inWorld = nowInWorld
+        if (due || changed) refresh()
     }
 
     /** Reads the game state into a presence. Map reads only, so this stays render-thread safe. */
@@ -110,14 +114,17 @@ object RichPresence {
             scene("menus")
             details = "In the Main Menu"
         } else if (minecraft.hasSingleplayerServer()) {
-            scene("singleplayer")
+            val world = minecraft.singleplayerServer?.worldData?.levelName
+            scene("singleplayer:${world.orEmpty()}")
             details = "Playing Singleplayer"
-            state = minecraft.singleplayerServer?.worldData?.levelName
+            state = world
         } else {
             val server = minecraft.currentServer
-            scene("server:${server?.name ?: "?"}|${server?.ip ?: ""}")
-            details = "Playing ${server?.name?.takeIf { it.isNotBlank() } ?: server?.ip ?: "Multiplayer"}"
-            state = playerCount(minecraft) ?: server?.ip
+            val name = server?.name?.takeIf { it.isNotBlank() }
+            // The address keys the timer only; it never leaves the machine.
+            scene("server:${name.orEmpty()}|${server?.ip.orEmpty()}")
+            details = name?.let { "Playing $it" } ?: "Playing Multiplayer"
+            state = playerCount(minecraft)
         }
         return PresencePayload.Content(
             details = details,
@@ -139,11 +146,11 @@ object RichPresence {
      * `<online> of <max> players`. The online count comes from the tab list,
      * which is live, because the server-list entry's ping snapshot freezes at
      * whatever the list ping saw and is never refreshed in game; the snapshot
-     * only fills the max. Null hands the state line to the plain server
-     * address.
+     * only fills the max. Only listed entries count, as in the tab list --
+     * NPC plugins add unlisted ones. Null leaves the state line out.
      */
     private fun playerCount(minecraft: Minecraft): String? {
-        val online = minecraft.connection?.onlinePlayers?.size ?: return null
+        val online = minecraft.connection?.listedOnlinePlayers?.size ?: return null
         if (online <= 0) return null
         val max = minecraft.currentServer?.players?.max() ?: 0
         return if (max > 0) "$online of $max players" else "$online players online"

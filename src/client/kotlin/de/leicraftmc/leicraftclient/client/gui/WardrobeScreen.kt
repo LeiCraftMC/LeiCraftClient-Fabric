@@ -226,9 +226,16 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
         saving = true
         status = SAVING
         updateButtons()
+        // Read here, on the render thread, for the cache update below.
+        val owners = OwnPlayer.uuids()
+        val ownName = OwnPlayer.name()
 
         LeiCraftClient.scope.launch {
             val result = LeiCraftApi.saveLoadout(current.toUpdate())
+            // Show the saved loadout right away; the refresh it also queues
+            // confirms it from the lookup a moment later. Straight from here,
+            // since a disconnect drops the render-thread task below.
+            if (result is ApiResult.Ok) OwnPlayer.applyLoadout(result.data, owners, ownName)
             // Not screenExecutor: that drops the task once this screen is
             // closed, and the outcome of a save matters either way.
             minecraft.execute {
@@ -239,9 +246,6 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
                         // Once closed, removed() has already dropped the preview,
                         // and clearing again could drop a reopened wardrobe's.
                         if (open) PlayerProfiles.clearPreview()
-                        // Show the saved loadout right away; the refresh it also
-                        // queues confirms it from the lookup a moment later.
-                        OwnPlayer.applyLoadout(result.data)
                         Notices.toast(SAVED, null)
                         if (open) minecraft.gui.setScreen(parent)
                     }

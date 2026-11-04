@@ -7,10 +7,10 @@ import com.google.gson.JsonObject
  * Builds the Discord activity payload for one game state.
  *
  * Discord rejects the whole activity when a field is out of range -- a state
- * over 128 characters, a third button, a non-http URL -- and answers the pipe
- * with an ERROR dispatch instead of fixing it up. So everything is clamped
- * here: text is cut to the limits, and buttons Discord would refuse are
- * dropped.
+ * of one character or over 128, a third button, a non-http URL -- and answers
+ * the pipe with an ERROR dispatch instead of fixing it up. So everything is
+ * clamped here: text is cut to the limits or left out when too short, and
+ * buttons Discord would refuse are dropped.
  *
  * Pure JSON building with no Minecraft types, so it is unit-tested on a plain
  * JVM.
@@ -18,6 +18,7 @@ import com.google.gson.JsonObject
 object PresencePayload {
 
     /** Discord's activity field limits, from the rich presence docs. */
+    const val MIN_TEXT_LENGTH: Int = 2
     const val MAX_TEXT_LENGTH: Int = 128
     const val MAX_BUTTONS: Int = 2
     const val MAX_LABEL_LENGTH: Int = 32
@@ -83,10 +84,13 @@ object PresencePayload {
         }
     }
 
-    /** Discord ignores blank text, so it is left out rather than sent empty. */
+    /**
+     * Text under [MIN_TEXT_LENGTH] -- blank, or a world named "A" -- would get
+     * the whole activity rejected, so it is left out.
+     */
     private fun cut(text: String?): String? {
         val trimmed = text?.trim().orEmpty()
-        if (trimmed.isEmpty()) return null
+        if (trimmed.length < MIN_TEXT_LENGTH) return null
         return trimmed.clamp(MAX_TEXT_LENGTH)
     }
 

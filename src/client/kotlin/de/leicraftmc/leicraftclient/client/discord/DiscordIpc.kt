@@ -28,20 +28,21 @@ import java.util.UUID
  * All pipe I/O happens on this object's own threads: game-side code only
  * calls [start] and [setActivity] with the activity JSON it wants (or null to
  * clear) -- and [stop], which only flips flags, so a wedged Discord pipe can
- * never hang the caller. One pump thread lives for the whole session; it
- * connects, sends fresh activity, drops connections Discord never answers and
- * idles while stopped. A reader thread per connection answers Discord's pings
- * and notices when the pipe breaks; the handshake reply is what marks the
- * connection alive, so a pipe that only opens but never answers does not
- * count as connected.
+ * never hang the caller. One pump thread runs while started; it connects,
+ * sends fresh activity, drops connections Discord never answers and exits
+ * once stopped, and [start] spawns a fresh one. A reader thread per
+ * connection answers Discord's pings and notices when the pipe breaks; the
+ * handshake reply is what marks the connection alive, so a pipe that only
+ * opens but never answers does not count as connected.
  *
  * Windows named pipes are full duplex -- reads and writes on one handle,
  * which `RandomAccessFile` provides, do not share state the way they would on
  * a file. But the handle is synchronous: a read parked waiting for Discord
  * makes every concurrent write wait behind it for good, so the reader naps
- * until `length()` shows a whole frame buffered and only then reads. Writes
+ * until `length()` shows bytes buffered and only reads what is there. Writes
  * are serialized between the pump, the reader (its pongs) and the teardown
- * thread; reads run only on the one reader thread, unsynchronized.
+ * thread; reads run only on the one reader thread, unsynchronized. A pipe is
+ * never closed under [lock], since a close waits behind a parked write.
  */
 object DiscordIpc {
 
@@ -72,8 +73,8 @@ object DiscordIpc {
     /** How long the Windows reader naps between checks for buffered frames. */
     private const val POLL_MILLIS = 50L
 
-    /** Discord's documented CLOSE code for an invalid client id. */
-    private const val REJECTED_APP_ID_CLOSE_CODE: Int = 4004
+    /** Discord's documented CLOSE code for an invalid client id (4004 is an invalid version). */
+    private const val REJECTED_APP_ID_CLOSE_CODE: Int = 4000
 
     private val logger = LeiCraftClient.LOGGER
 
@@ -83,7 +84,7 @@ object DiscordIpc {
     @Volatile private var running = false
     @Volatile private var appId = ""
 
-    /** The app id Discord rejected; resets only when the id changes. */
+    /** The app id Discord rejected; [start] refuses it for the rest of the session. */
     @Volatile private var rejectedAppId: String? = null
     @Volatile private var announcedMissing = false
 
@@ -95,22 +96,19 @@ object DiscordIpc {
     private val lock = Any()
     private var connection: Connection? = null
 
-    /** The session's one pump thread; [ensurePump] respawns it if it ever dies. */
+    /** The pump thread while started; guarded by this object's monitor. */
     @Volatile private var pump: Thread? = null
 
     // -- game side ------------------------------------------------------------
 
     /**
-     * Starts talking to Discord, if that is not already happening. Calling it
-     * again with a changed app id reconnects; the same id Discord rejected
-     * stays rejected, so toggling the setting does not restart the reject loop.
+     * Starts talking to Discord, if that is not already happening. An id
+     * Discord rejected stays rejected, so the periodic refresh does not
+     * restart the reject loop.
      */
     fun start(newAppId: String) {
-        if (newAppId.isBlank()) return
-        if (newAppId != appId) {
-            appId = newAppId
-            rejectedAppId = null
-        }
+        if (newAppId.isBlank() || newAppId == rejectedAppId) return
+        appId = newAppId
         running = true
         ensurePump()
     }
@@ -171,25 +169,25 @@ object DiscordIpc {
     private fun pumpLoop() {
         var lastAttempt = 0L
         while (true) {
-            val currentAppId = appId
-            if (!running || currentAppId == rejectedAppId) {
-                // Stopped or rejected: drop a leftover connection and idle
-                // until start() runs again, with a different id if rejected.
+            if (!pumping()) {
+                // Stopped or rejected: drop a leftover connection and exit.
+                // Under ensurePump's monitor, so a start() racing this either
+                // keeps this loop going or spawns a fresh one.
                 teardownAsync()
-                sleep()
+                synchronized(this) {
+                    if (!pumping()) {
+                        pump = null
+                        return
+                    }
+                }
                 continue
-            }
-            // A config change reconnects right away rather than on the retry timer.
-            synchronized(lock) { connection?.takeIf { it.appId != currentAppId } }?.let {
-                lastAttempt = 0
-                drop(it)
             }
             val conn = synchronized(lock) { connection }
             if (conn == null) {
                 val now = System.currentTimeMillis()
                 if (now - lastAttempt >= RETRY_MILLIS) {
                     lastAttempt = now
-                    connect(currentAppId)
+                    connect(appId)
                 }
             } else if (!conn.ready) {
                 // The pipe opened but Discord never answered the handshake; a
@@ -211,6 +209,9 @@ object DiscordIpc {
             sleep()
         }
     }
+
+    /** Whether the pump has work: started, under an id Discord has not rejected. */
+    private fun pumping(): Boolean = running && appId != rejectedAppId
 
     /** Probes the known pipe locations and connects to the first answer. */
     private fun connect(appId: String) {
@@ -266,7 +267,7 @@ object DiscordIpc {
             while (true) {
                 val frame = conn.pipe.receive() ?: break
                 if (frame.opcode == OP_CLOSE) {
-                    handleClose(frame)
+                    handleClose(conn, frame)
                     break
                 }
                 alive(conn)
@@ -290,29 +291,30 @@ object DiscordIpc {
         logger.info("Discord Rich Presence connected (app {})", conn.appId)
     }
 
-    /** [close] is idempotent; double closes between reader, pump and stop are fine. */
+    /**
+     * Closes [conn] if it is still the connection, outside [lock]: a close
+     * waits behind a write parked on a wedged pipe, and [stop] must never
+     * wait on that.
+     */
     private fun drop(conn: Connection) {
-        synchronized(lock) {
-            if (connection === conn) {
-                conn.close()
-                connection = null
-            }
+        val owned = synchronized(lock) {
+            (connection === conn).also { if (it) connection = null }
         }
+        if (owned) conn.close()
     }
 
     private fun sleep() {
         runCatching { Thread.sleep(LOOP_MILLIS) }
     }
 
-    /** Logs a CLOSE frame; a rejected app id stops the retries until the id changes. */
-    private fun handleClose(frame: Frame) {
+    /** Logs a CLOSE frame; a rejected app id stops the pump for the rest of the session. */
+    private fun handleClose(conn: Connection, frame: Frame) {
         val root = runCatching { JsonParser.parseString(frame.payload).asJsonObject }.getOrNull()
         val message = root?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
         // The close code is the contract; the message wording is Discord's to change.
         val code = root?.get("code")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
         if (code == REJECTED_APP_ID_CLOSE_CODE) {
-            rejectedAppId = appId
-            running = false
+            rejectedAppId = conn.appId
             logger.warn("Discord rejected the app id ({}); check discordAppId in the config", message ?: "close code $code")
         } else {
             logger.info("Discord closed the RPC pipe: {}", message ?: "(unknown reason)")
@@ -427,9 +429,11 @@ object DiscordIpc {
      * wait behind it for good -- verified against a live Discord -- and the
      * reader would otherwise sit in `readFully` for most of its life. So it
      * naps until `length()`, which on a named pipe reports the bytes waiting,
-     * shows a whole frame buffered, and only then reads, which returns
-     * immediately. [close] flips [closed] first, so a napping reader stops
-     * within one nap instead of leaking behind a handle close.
+     * shows data, and reads only that much, which returns immediately. A
+     * frame is gathered chunk by chunk, since one bigger than the pipe's
+     * buffer is never buffered whole. [close] flips [closed] before it waits
+     * for a parked write, so a napping reader stops within one nap instead of
+     * leaking behind a handle close.
      */
     private class WindowsPipe(path: String) : Pipe {
         private val file = RandomAccessFile(path, "rw")
@@ -442,32 +446,36 @@ object DiscordIpc {
 
         override fun receive(): Frame? {
             try {
-                if (!waitUntil(HEADER_BYTES)) return null
                 val header = ByteArray(HEADER_BYTES)
-                file.readFully(header)
-                val length = lengthOf(header)
-                if (!waitUntil(length)) return null
-                val payload = ByteArray(length)
-                file.readFully(payload)
+                if (!readBuffered(header)) return null
+                val payload = ByteArray(lengthOf(header))
+                if (!readBuffered(payload)) return null
                 return Frame(opcodeOf(header), String(payload, StandardCharsets.UTF_8))
             } catch (e: EOFException) {
                 return null
             }
         }
 
-        /** Naps until [bytes] are buffered on the pipe; false once [close] ran. */
-        private fun waitUntil(bytes: Int): Boolean {
-            while (!closed && file.length() < bytes) {
-                runCatching { Thread.sleep(POLL_MILLIS) }
+        /** Fills [buffer] from what the pipe has buffered, napping while it has nothing; false once [close] ran. */
+        private fun readBuffered(buffer: ByteArray): Boolean {
+            var filled = 0
+            while (filled < buffer.size) {
+                if (closed) return false
+                val waiting = file.length()
+                if (waiting <= 0) {
+                    runCatching { Thread.sleep(POLL_MILLIS) }
+                    continue
+                }
+                val read = file.read(buffer, filled, minOf(waiting, (buffer.size - filled).toLong()).toInt())
+                if (read < 0) throw EOFException()
+                filled += read
             }
             return !closed
         }
 
         override fun close() {
-            synchronized(this) {
-                closed = true
-                runCatching { file.close() }
-            }
+            closed = true
+            synchronized(this) { runCatching { file.close() } }
         }
     }
 
