@@ -10,7 +10,7 @@
 			"channel": "pre-release",
 			"published_at": 1793792745042,
 			"download_url": "https://gitlab.test/api/v4/projects/1/packages/generic/leicraftclient/2.0.0-pre.2/leicraftclient-2.0.0-pre.2.jar",
-			"modrinth_url": "https://modrinth.com/version/2.0.0-pre.2",
+			"modrinth_url": "https://modrinth.com/mod/leicraftclient/version/modrinth-2.0.0-pre.2",
 			"page_url": "http://localhost:12332/download#v2.0.0-pre.2"
 		},
 		{
