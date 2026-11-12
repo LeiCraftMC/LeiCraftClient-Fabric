@@ -98,6 +98,7 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
     private var loadMoreButton: Button? = null
     private var variantButton: Button? = null
     private var saveButton: Button? = null
+    private var exploreButton: Button? = null
 
     private var previewX0 = 0
     private var previewY0 = 0
@@ -163,7 +164,7 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
         val footerY = height - BUTTON_HEIGHT - MARGIN
         val footerButtonWidth = minOf(FOOTER_BUTTON_WIDTH, (width - 2 * MARGIN - 2 * GAP) / 3)
         val footerX = (width - 3 * footerButtonWidth - 2 * GAP) / 2
-        addRenderableWidget(
+        exploreButton = addRenderableWidget(
             Button.builder(EXPLORE_SHOP) { openShop() }
                 .bounds(footerX, footerY, footerButtonWidth, BUTTON_HEIGHT)
                 .tooltip(Tooltip.create(EXPLORE_SHOP_TOOLTIP))
@@ -364,6 +365,8 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
         variantButton?.message = variantLabel(cosmetic?.let { selection?.variantOf(it.id) })
 
         saveButton?.active = selection?.isDirty == true && !saving
+        // Leaving mid-save would come back to a stale "unsaved" selection.
+        exploreButton?.active = !saving
     }
 
     private fun fillList(target: ItemList, resetScroll: Boolean) {
