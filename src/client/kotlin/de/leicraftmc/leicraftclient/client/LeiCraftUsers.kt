@@ -4,7 +4,7 @@ import de.leicraftmc.leicraftclient.client.profiles.PlayerProfiles
 import java.util.UUID
 
 /**
- * Whether a player uses the LeiCraft Client -- the tab-list badge.
+ * Whether a player uses the LeiCraftClient -- the tab-list badge.
  *
  * Answered by the API's `uses_client` flag: true when the account signed in
  * with the mod (the session handshake) or made client-session requests within

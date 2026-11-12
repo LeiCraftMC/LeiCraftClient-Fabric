@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 
 /**
- * Talks to the LeiCraft Client API (`https://api.client.leicraftmc.de` by default).
+ * Talks to the LeiCraftClient API (`https://api.client.leicraftmc.de` by default).
  *
  * Every call suspends and runs its blocking HTTP exchange on [Dispatchers.IO]
  * behind [BackendGate], so callers only need a coroutine. Results are

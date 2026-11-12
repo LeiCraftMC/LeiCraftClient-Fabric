@@ -97,7 +97,7 @@ class ApiModelsTest {
         assertEquals("Founder Cape", cape.product.name)
         assertNotNull(cape.product.texture)
         assertTrue(cape.product.variants.isEmpty())
-        assertEquals("LeiCraft Client", cape.page.name)
+        assertEquals("LeiCraftClient", cape.page.name)
         assertEquals("official", cape.page.category)
 
         val cosmetics = Fixtures.ok("wardrobe-cosmetics", ApiModels.WardrobeItem::readList)

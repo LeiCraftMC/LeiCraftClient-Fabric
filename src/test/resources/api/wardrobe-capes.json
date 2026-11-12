@@ -27,7 +27,7 @@
         "id": 1,
         "category": "official",
         "slug": "leicraft-client",
-        "name": "LeiCraft Client"
+        "name": "LeiCraftClient"
       },
       "owned": false
     }

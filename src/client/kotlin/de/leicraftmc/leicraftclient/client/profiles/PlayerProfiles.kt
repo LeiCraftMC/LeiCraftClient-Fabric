@@ -97,7 +97,7 @@ object PlayerProfiles {
         return entry.profile
     }
 
-    /** Whether the player used the LeiCraft Client recently (the tab-list badge). */
+    /** Whether the player used the LeiCraftClient recently (the tab-list badge). */
     fun usesClient(uuid: UUID, name: String?): Boolean = profile(uuid, name)?.usesClient == true
 
     /** The player's LeiCraft cape texture, or null for none / still loading / capes off. */

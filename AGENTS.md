@@ -3,7 +3,7 @@
 LeiCraftClient — a client-side Fabric mod for Minecraft 26.3 that renders LeiCraft
 capes and cosmetics, links Minecraft accounts to LeiCraft accounts, offers an
 in-game wardrobe and shows what the player is doing on Discord (Rich Presence),
-all through the LeiCraft Client API V2
+all through the LeiCraftClient API V2
 (`https://api.client.leicraftmc.de`). The API contract is
 `../API-Server/docs/client-integration.md`; exact schemas are in the API's
 `/docs/v1/openapi`.

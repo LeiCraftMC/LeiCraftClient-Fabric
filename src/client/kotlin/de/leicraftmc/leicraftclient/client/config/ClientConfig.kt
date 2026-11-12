@@ -90,11 +90,11 @@ object ClientConfig {
         }
     }
 
-    /** Base URL of the LeiCraft Client API, without a trailing slash. */
+    /** Base URL of the LeiCraftClient API, without a trailing slash. */
     var apiBaseUrl: String = DEFAULT_API_BASE
         private set
 
-    /** The LeiCraft Client website, opened by the options screen's link button. */
+    /** The LeiCraftClient website, opened by the options screen's link button. */
     var websiteUrl: String = DEFAULT_WEBSITE
         private set
 

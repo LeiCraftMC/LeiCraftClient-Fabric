@@ -3,7 +3,7 @@
   "id": "leicraftclient",
   "version": "${version}",
   "name": "LeiCraftClient",
-  "description": "Capes, cosmetics, account linking and an in-game wardrobe for the LeiCraft Client, served by the LeiCraft Client API.",
+  "description": "Capes, cosmetics, account linking and an in-game wardrobe for the LeiCraftClient, served by the LeiCraftClient API.",
   "authors": [
     "LeiCraft"
   ],

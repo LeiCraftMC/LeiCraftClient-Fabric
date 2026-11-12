@@ -21,7 +21,7 @@ class PresencePayloadTest {
                 state = "12 of 100 players",
                 startSeconds = 1000,
                 largeImage = "leicraft",
-                largeText = "LeiCraft Client 2.0.0",
+                largeText = "LeiCraftClient 2.0.0",
                 buttons = listOf(
                     PresencePayload.Button("View Profile", "https://client.leicraftmc.de/players/Steve"),
                     PresencePayload.Button("Download Client", "https://client.leicraftmc.de/download"),
@@ -32,7 +32,7 @@ class PresencePayloadTest {
         assertEquals("12 of 100 players", activity.get("state").asString)
         assertEquals(1000, activity.getAsJsonObject("timestamps").get("start").asLong)
         assertEquals("leicraft", assets(activity).get("large_image").asString)
-        assertEquals("LeiCraft Client 2.0.0", assets(activity).get("large_text").asString)
+        assertEquals("LeiCraftClient 2.0.0", assets(activity).get("large_text").asString)
         val buttons = buttons(activity)
         assertEquals(2, buttons.size())
         assertEquals("View Profile", buttons[0].asJsonObject.get("label").asString)

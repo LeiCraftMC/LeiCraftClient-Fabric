@@ -191,7 +191,7 @@ object ApiModels {
     data class PlayerProfile(
         val uuid: UUID,
         val name: String,
-        /** Used the LeiCraft Client within the last 30 days. */
+        /** Used the LeiCraftClient within the last 30 days. */
         val usesClient: Boolean,
         val cape: ProfileCape?,
         val cosmetics: List<ProfileCosmetic>,

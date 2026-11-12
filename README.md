@@ -3,7 +3,7 @@
 Capes, cosmetics, account linking and an in-game wardrobe for the LeiCraft
 Client, on Minecraft 26.3 / Fabric.
 
-It talks to the LeiCraft Client API (`https://api.client.leicraftmc.de`, V2).
+It talks to the LeiCraftClient API (`https://api.client.leicraftmc.de`, V2).
 The contract is `API-Server/docs/client-integration.md`; exact schemas are in the
 API's OpenAPI document at `/docs/v1/openapi`. The OptiFine-style V1 routes
 (`/capes/<name>.png`, `/users/<name>.cfg`) are gone, with no compatibility layer.
@@ -15,7 +15,7 @@ API's OpenAPI document at `/docs/v1/openapi`. The OptiFine-style V1 routes
 - **Cosmetics** — OptiFine *PlayerItem* models drawn on the vanilla player
   bones. A cosmetic can ship one variant per skin model; the mod draws the one
   that fits the wearer (see *Skin variants*).
-- **Tab-list badge** — players who used the LeiCraft Client in the last 30 days
+- **Tab-list badge** — players who used the LeiCraftClient in the last 30 days
   (`uses_client`) get the LeiCraft mark before their name.
 - **Account linking** — links the Minecraft account to a LeiCraft account on the
   website, through a clickable link (options screen or `/leicraftclient link`).

@@ -131,7 +131,7 @@ object RichPresence {
             state = state,
             startSeconds = sceneStartSeconds,
             largeImage = LARGE_IMAGE_KEY,
-            largeText = "LeiCraft Client ${LeiCraftClient.version}",
+            largeText = "LeiCraftClient ${LeiCraftClient.version}",
             buttons = buttons,
         )
     }
