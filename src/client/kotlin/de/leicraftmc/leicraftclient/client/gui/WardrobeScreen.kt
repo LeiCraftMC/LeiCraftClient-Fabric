@@ -5,6 +5,7 @@ import de.leicraftmc.leicraftclient.client.api.ApiModels
 import de.leicraftmc.leicraftclient.client.api.ApiResult
 import de.leicraftmc.leicraftclient.client.api.BackendGate
 import de.leicraftmc.leicraftclient.client.api.LeiCraftApi
+import de.leicraftmc.leicraftclient.client.config.ClientConfig
 import de.leicraftmc.leicraftclient.client.profiles.OwnPlayer
 import de.leicraftmc.leicraftclient.client.profiles.PlayerProfiles
 import kotlinx.coroutines.launch
@@ -14,6 +15,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.components.ObjectSelectionList
+import net.minecraft.client.gui.components.Tooltip
+import net.minecraft.client.gui.screens.ConfirmLinkScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
@@ -28,13 +31,19 @@ import net.minecraft.world.entity.player.PlayerModelPart
 import net.minecraft.world.entity.player.PlayerSkin
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import java.net.URI
 import java.util.function.Supplier
 import kotlin.math.atan
 
 /**
- * The in-game wardrobe: pick a cape and up to ten cosmetics from what the
- * linked LeiCraft account can equip, see them on a live preview of the own
- * player, and save them as the loadout.
+ * The in-game wardrobe: pick a cape and up to ten cosmetics from the linked
+ * LeiCraft account's wardrobe, see them on a live preview of the own player,
+ * and save them as the loadout.
+ *
+ * The wardrobe is the user's own collection, not the whole shop: the exclusives
+ * they own plus what they saved on the website (or equipped before). The
+ * *Explore the shop* button opens the website's shop to find more; coming back
+ * from it reloads the list, so items saved meanwhile show up.
  *
  * Data comes from `GET /v1/client/wardrobe` (paged, searchable),
  * `GET /v1/client/loadout` and is saved with `PUT /v1/client/loadout`. While the
@@ -65,6 +74,8 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
     private var requestGeneration = 0
     private var saving = false
     private var started = false
+    /** Set while the shop link is open; the list is reloaded on coming back. */
+    private var visitingShop = false
     private var status: Component? = null
     private var previewYaw = 0f
     private var draggingPreview = false
@@ -92,6 +103,10 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
     private var previewY0 = 0
     private var previewX1 = 0
     private var previewY1 = 0
+
+    private var listCenterX = 0
+    private var listCenterY = 0
+    private var listWidth = 0
 
     override fun init() {
         val top = TOP
@@ -131,6 +146,9 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
         val rowY = contentBottom - BUTTON_HEIGHT
         val listHeight = (rowY - GAP - 2 - listY).coerceAtLeast(ROW_HEIGHT)
         list = addRenderableWidget(ItemList(minecraft, rightWidth, listHeight, rightX, listY)).also { fillList(it, resetScroll = false) }
+        listCenterX = rightX + rightWidth / 2
+        listCenterY = listY + listHeight / 2
+        listWidth = rightWidth
 
         loadMoreButton = addRenderableWidget(
             Button.builder(LOAD_MORE) { loadMore() }.bounds(rightX, rowY, halfWidth, BUTTON_HEIGHT).build(),
@@ -141,12 +159,25 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
                 .build(),
         )
 
+        // Explore the shop | Save | Cancel, centred; narrower on small GUI scales.
         val footerY = height - BUTTON_HEIGHT - MARGIN
+        val footerButtonWidth = minOf(FOOTER_BUTTON_WIDTH, (width - 2 * MARGIN - 2 * GAP) / 3)
+        val footerX = (width - 3 * footerButtonWidth - 2 * GAP) / 2
+        addRenderableWidget(
+            Button.builder(EXPLORE_SHOP) { openShop() }
+                .bounds(footerX, footerY, footerButtonWidth, BUTTON_HEIGHT)
+                .tooltip(Tooltip.create(EXPLORE_SHOP_TOOLTIP))
+                .build(),
+        )
         saveButton = addRenderableWidget(
-            Button.builder(SAVE) { save() }.bounds(width / 2 - FOOTER_BUTTON_WIDTH - GAP / 2, footerY, FOOTER_BUTTON_WIDTH, BUTTON_HEIGHT).build(),
+            Button.builder(SAVE) { save() }
+                .bounds(footerX + footerButtonWidth + GAP, footerY, footerButtonWidth, BUTTON_HEIGHT)
+                .build(),
         )
         addRenderableWidget(
-            Button.builder(CommonComponents.GUI_CANCEL) { onClose() }.bounds(width / 2 + GAP / 2, footerY, FOOTER_BUTTON_WIDTH, BUTTON_HEIGHT).build(),
+            Button.builder(CommonComponents.GUI_CANCEL) { onClose() }
+                .bounds(footerX + 2 * (footerButtonWidth + GAP), footerY, footerButtonWidth, BUTTON_HEIGHT)
+                .build(),
         )
 
         updateButtons()
@@ -155,7 +186,20 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
             started = true
             loadLoadout()
             reloadItems()
+        } else if (visitingShop) {
+            // Back from the shop link (confirm screen or browser): removed() dropped the
+            // preview, and the user may have saved new items on the website meanwhile.
+            visitingShop = false
+            updatePreview()
+            reloadItems()
         }
+    }
+
+    /** Opens the website's shop; the confirm screen comes back here afterwards. */
+    private fun openShop() {
+        val uri = runCatching { URI.create("${ClientConfig.websiteUrl}/shop") }.getOrNull() ?: return
+        visitingShop = true
+        ConfirmLinkScreen.confirmLinkNow(this, uri, true)
     }
 
     // -- data -----------------------------------------------------------------
@@ -399,6 +443,21 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
         if (line != null) {
             graphics.centeredText(font, line, width / 2, height - FOOTER_HEIGHT + 6, TEXT_COLOR)
         }
+
+        if (items.isEmpty() && !loadingItems && current != null && status == null) {
+            extractEmptyHint(graphics)
+        }
+    }
+
+    /** Over the empty list: what the wardrobe holds and where to find more. */
+    private fun extractEmptyHint(graphics: GuiGraphicsExtractor) {
+        val texts = if (searchText.isBlank()) listOf(EMPTY, EMPTY_HINT) else listOf(EMPTY_SEARCH)
+        val lines = texts.flatMap { font.split(it, (listWidth - 16).coerceAtLeast(40)) }
+        var y = listCenterY - lines.size * (font.lineHeight + 2) / 2
+        for (line in lines) {
+            graphics.centeredText(font, line, listCenterX, y, MUTED_COLOR)
+            y += font.lineHeight + 2
+        }
     }
 
     /**
@@ -624,6 +683,11 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
         val SAVED: Component = Component.translatable("leicraftclient.wardrobe.saved")
         val SAVE_FAILED: Component = Component.translatable("leicraftclient.wardrobe.save_failed")
         val NO_CAPE: Component = Component.translatable("leicraftclient.wardrobe.no_cape")
+        val EXPLORE_SHOP: Component = Component.translatable("leicraftclient.wardrobe.explore")
+        val EXPLORE_SHOP_TOOLTIP: Component = Component.translatable("leicraftclient.wardrobe.explore.tooltip")
+        val EMPTY: Component = Component.translatable("leicraftclient.wardrobe.empty")
+        val EMPTY_HINT: Component = Component.translatable("leicraftclient.wardrobe.empty.hint")
+        val EMPTY_SEARCH: Component = Component.translatable("leicraftclient.wardrobe.empty.search")
         val DRAG_HINT: Component = Component.translatable("leicraftclient.wardrobe.drag_hint")
         val EQUIPPED: Component = Component.translatable("leicraftclient.wardrobe.equipped").withStyle(ChatFormatting.GREEN)
         val OWNED: Component = Component.translatable("leicraftclient.wardrobe.owned").withStyle(ChatFormatting.GOLD)

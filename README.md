@@ -21,7 +21,9 @@ API's OpenAPI document at `/docs/v1/openapi`. The OptiFine-style V1 routes
   website, through a clickable link (options screen or `/leicraftclient link`).
 - **Wardrobe** — once linked, pick a cape and up to ten cosmetics, with a live
   preview, and save them as the loadout (options screen or
-  `/leicraftclient wardrobe`).
+  `/leicraftclient wardrobe`). The list is the account's own wardrobe — owned
+  exclusives plus what was saved in the website's shop — not the whole shop;
+  *Explore the shop* opens the website, and the list reloads on coming back.
 - **Update notice** — once per game start the mod reads the release list from
   the API (`GET /v1/releases`, the same the website's download page shows) and,
   if there is a newer version, the options screen offers it with a button to
@@ -87,8 +89,9 @@ browser (through vanilla's confirm-link screen) and also posts it in chat as a
 clickable link. You log in with Discord on the website and confirm; the mod
 notices within a few seconds and shows "Linked to …".
 
-The wardrobe lists everything the linked account can equip — free listed items
-and the exclusives you own (marked *Owned*) — on two tabs, *Capes* and
+The wardrobe lists the linked account's own collection — the exclusives you own
+(marked *Owned*) and the free items you saved in the website's shop or equipped
+before — on two tabs, *Capes* and
 *Cosmetics*, with a search box and *Load more* for long lists. Click a cape to
 choose it (or *No cape*); click a cosmetic to equip or remove it; the *Variant*
 button pins a variant of the selected cosmetic or leaves it on *Auto*. The
