@@ -46,7 +46,15 @@ object LeiCraftApi {
         .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
         .build()
 
-    private val userAgent: String by lazy { "LeiCraftClient/${LeiCraftClient.version}" }
+    /**
+     * `LeiCraftClient/<version> (Minecraft <version>)`. The Minecraft part also
+     * tells the API this build filters releases itself: builds before it sent
+     * only `LeiCraftClient/<version>` and get the 26.3 releases. Always there,
+     * so an unknown version is not mistaken for such an old build.
+     */
+    private val userAgent: String by lazy {
+        "LeiCraftClient/${LeiCraftClient.version} (Minecraft ${LeiCraftClient.minecraftVersion ?: "unknown"})"
+    }
 
     enum class Method { GET, POST, PUT, DELETE }
 
@@ -101,11 +109,12 @@ object LeiCraftApi {
     }
 
     /**
-     * The mod's published releases, newest first, from the public
-     * `GET /v1/releases` — the same list the website's download page shows.
+     * The mod's published releases for the running Minecraft version, newest
+     * first, from the public `GET /v1/releases` — the same list the website's
+     * download page shows. A jar for another Minecraft version would not load.
      */
     suspend fun releases(): ApiResult<List<ApiModels.Release>> =
-        send(Method.GET, RELEASES_PATH, null, null, ApiModels.Release::readList)
+        send(Method.GET, releasesPath(LeiCraftClient.minecraftVersion), null, null, ApiModels.Release::readList)
 
     // -- handshake (no session yet) -------------------------------------------
 
@@ -172,7 +181,11 @@ object LeiCraftApi {
     private const val LOOKUP_PATH = "/v1/players/lookup"
 
     /** `GET /v1/releases?…`: the public release list the update check reads. */
-    private const val RELEASES_PATH = "/v1/releases?order=newest&limit=20"
+    internal fun releasesPath(minecraftVersion: String?): String {
+        val base = "/v1/releases?order=newest&limit=20"
+        return if (minecraftVersion == null) base
+        else "$base&minecraft_version=${encode(minecraftVersion)}"
+    }
 
     /** The API caps wardrobe searches at 64 characters. */
     const val MAX_SEARCH_LENGTH = 64

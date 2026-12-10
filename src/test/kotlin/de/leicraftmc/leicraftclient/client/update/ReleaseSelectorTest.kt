@@ -63,6 +63,32 @@ class ReleaseSelectorTest {
     }
 
     @Test
+    fun `reads the Minecraft version, absent from older API responses`() {
+        val json = """[
+            {"version": "2.2.0", "page_url": "https://example.invalid/2.2.0", "minecraft_version": "26.4"},
+            {"version": "2.1.1", "page_url": "https://example.invalid/2.1.1"}
+        ]"""
+        val releases = ApiModels.Release.readList(JsonParser.parseString(json))
+        assertEquals(listOf("26.4", null), releases.map { it.minecraftVersion })
+        // the fixture is a real response from before the field existed
+        assertNull(Fixtures.ok("releases", ApiModels.Release::readList).first().minecraftVersion)
+    }
+
+    @Test
+    fun `releases for another Minecraft version are never offered`() {
+        val releases = listOf(
+            ApiModels.Release("2.2.0", "https://example.invalid/2.2.0", "26.4"),
+            ApiModels.Release("2.1.2", "https://example.invalid/2.1.2", "26.3"),
+        )
+        assertEquals("2.1.2", ReleaseSelector.newer("2.1.1", releases, "26.3")?.version)
+        assertEquals("2.2.0", ReleaseSelector.newer("2.1.1", releases, "26.4")?.version)
+        assertNull(ReleaseSelector.newer("2.2.0", releases, "26.4"), "already on the newest for 26.4")
+        // an unknown version on either side doesn't hide a release
+        assertEquals("2.2.0", ReleaseSelector.newer("2.1.1", releases, null)?.version)
+        assertEquals("2.0.1", ReleaseSelector.newer("2.0.0", listOf(release("2.0.1")), "26.4")?.version)
+    }
+
+    @Test
     fun `unparsable versions offer and are offered nothing`() {
         assertNull(ReleaseSelector.newer("dev", listOf(release("9.9.9"))))
         assertNull(ReleaseSelector.newer("2.0.0", listOf(release("latest"))))

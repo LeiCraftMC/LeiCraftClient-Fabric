@@ -2,7 +2,8 @@ package de.leicraftmc.leicraftclient.client
 
 import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.client.renderer.texture.ExternalTextureProvider
+import net.minecraft.client.renderer.texture.TextureResources
 import net.minecraft.resources.Identifier
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -32,6 +33,13 @@ object TextureStore {
     class DecodeException(cause: Throwable) : Exception(cause)
 
     private val registered = ConcurrentHashMap<String, Identifier>()
+
+    /**
+     * The GPU textures behind [registered]. Since 26.4 the texture manager does
+     * not own them (`ExternalTextureProvider` never closes its texture), so this
+     * store does, like vanilla's `SkinTextureDownloader`. Render thread only.
+     */
+    private val textures = HashMap<Identifier, TextureResources>()
     private val inFlight = ConcurrentHashMap<String, CompletableFuture<Identifier>>()
 
     /** The identifier for [key] if it has already been uploaded. */
@@ -66,7 +74,12 @@ object TextureStore {
                     throw DecodeException(e)
                 }
                 val id = Identifier.fromNamespaceAndPath(LeiCraftClient.MOD_ID, sanitise(key))
-                client.textureManager.register(id, DynamicTexture({ key }, image))
+                // As vanilla registers downloaded skins (SkinTextureDownloader): the GPU
+                // texture is a copy, so the decoded image is closed right away. The texture
+                // lives for the session -- keys are never replaced (see above).
+                val texture = image.use { TextureResources.from2dImage({ key }, it) }
+                client.textureManager.registerProvider(id, ExternalTextureProvider(texture))
+                textures.put(id, texture)?.close()
                 registered[key] = id
                 future.complete(id)
             } catch (e: Exception) {

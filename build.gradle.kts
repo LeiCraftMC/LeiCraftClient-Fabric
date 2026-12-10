@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     kotlin("jvm") version "2.4.21"
-    id("net.fabricmc.fabric-loom") version "1.19.1"
+    id("net.fabricmc.fabric-loom") version "1.19.7"
     id("maven-publish")
 }
 
@@ -68,9 +68,9 @@ repositories {
 dependencies {
     // To change the versions see the gradle.properties file
     //
-    // Minecraft 26.3 ships unobfuscated, so there is no `mappings` dependency and
+    // Minecraft 26.x ships unobfuscated, so there is no `mappings` dependency and
     // nothing needs remapping -- mod dependencies use plain `implementation`.
-    // See https://github.com/FabricMC/fabric-example-mod/tree/26.3
+    // See https://github.com/FabricMC/fabric-example-mod/tree/26.3 (no 26.4 branch yet; same setup)
     minecraft("com.mojang:minecraft:${project.property("minecraft_version")}")
     implementation("net.fabricmc:fabric-loader:${project.property("loader_version")}")
     implementation("net.fabricmc:fabric-language-kotlin:${project.property("kotlin_loader_version")}")

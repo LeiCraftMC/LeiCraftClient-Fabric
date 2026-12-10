@@ -103,7 +103,7 @@ object MenuEntry {
         if (index >= 0) widgets.add(index, entry) else widgets.add(entry)
     }
 
-    private fun entryButton(screen: Screen): Button.Builder =
+    private fun entryButton(screen: Screen): Button.Builder<*> =
         Button.builder(LABEL) { _ -> Minecraft.getInstance().gui.setScreen(LeiCraftOptionsScreen(screen)) }
 
     /** Prefers Mod Menu's "Mods" button, falling back to vanilla's "Options...". */

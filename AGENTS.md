@@ -1,6 +1,6 @@
 # AGENTS.md
 
-LeiCraftClient — a client-side Fabric mod for Minecraft 26.3 that renders LeiCraft
+LeiCraftClient — a client-side Fabric mod for Minecraft 26.4 that renders LeiCraft
 capes and cosmetics, links Minecraft accounts to LeiCraft accounts, offers an
 in-game wardrobe and shows what the player is doing on Discord (Rich Presence),
 all through the LeiCraftClient API V2
@@ -44,7 +44,7 @@ Kotlin are the ones that matter here:
 ./gradlew runClient -PdevUsername=Name   # dev client looking like that player
 ```
 
-Needs **JDK 25** — Minecraft 26.3 requires it.
+Needs **JDK 25** — Minecraft 26.4 requires it.
 
 ## Structure
 
@@ -113,7 +113,7 @@ a plain JVM. Keep it that way.
   methods: `AbstractClientPlayerMixin` (cape), `PlayerTabOverlayMixin` (tab
   badge) and `MinecraftTitleMixin` (window title). Prefer a Fabric API hook over
   adding a fourth.
-- **26.3 is unobfuscated.** The build uses the `net.fabricmc.fabric-loom`
+- **26.x is unobfuscated.** The build uses the `net.fabricmc.fabric-loom`
   plugin (not the short `fabric-loom` id, which is the legacy remapping
   variant), declares no `mappings` dependency, and uses `implementation`
   rather than `modImplementation`.
@@ -123,9 +123,22 @@ a plain JVM. Keep it that way.
 - **Texture identifiers.** `ClientAsset.ResourceTexture(id)` rewrites the path to
   `textures/<id>.png`; pass both components when the texture is one we registered
   ourselves.
-- **26.3 GUI names.** Screens draw in `extractRenderState` / `extractBackground`
+- **GUI names (26.3+).** Screens draw in `extractRenderState` / `extractBackground`
   with a `GuiGraphicsExtractor`, and screens are switched with
-  `minecraft.gui.setScreen(...)`.
+  `minecraft.gui.setScreen(...)`. Since 26.4 those methods (and list entries'
+  `extractContent(graphics, hovered)`) get no mouse position or partial tick:
+  read `graphics.mouseX()` / `mouseY()` (-1 while the mouse is suppressed) and
+  `graphics.partialTicks()`. `Button.builder(...)` returns `Button.Builder<*>`.
+- **Textures (26.4).** `DynamicTexture` is gone. Register a decoded image like
+  vanilla's `SkinTextureDownloader`: `TextureResources.from2dImage(label, image)`
+  (copies to the GPU; close the `NativeImage` afterwards) wrapped in an
+  `ExternalTextureProvider`, via `textureManager.registerProvider(id, …)`
+  (`TextureStore`).
+- **Update check per Minecraft version.** `LeiCraftApi.releases()` sends
+  `minecraft_version` and the User-Agent `LeiCraftClient/<v> (Minecraft <v>)`;
+  `ReleaseSelector` skips releases built for another version. Builds before
+  this (2.0.0 – 2.1.1, all 26.3) send neither, and the API answers them with
+  26.3 releases only.
 - **No `/*` in KDoc.** Kotlin comments nest, so a path like `` `/v1/client/*` ``
   inside a doc comment opens a nested comment and breaks the build.
 - **Offline accounts** (dev runs, cracked launchers) have version 3 UUIDs and

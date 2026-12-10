@@ -17,6 +17,7 @@ class TabListIconTest {
                 out += text to style.font
                 Optional.empty()
             },
+            Unit,
             Style.EMPTY,
         )
         return out

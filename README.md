@@ -1,7 +1,7 @@
 # LeiCraftClient (Fabric)
 
 Capes, cosmetics, account linking and an in-game wardrobe for the LeiCraft
-Client, on Minecraft 26.3 / Fabric.
+Client, on Minecraft 26.4 / Fabric.
 
 It talks to the LeiCraftClient API (`https://api.client.leicraftmc.de`, V2).
 The contract is `API-Server/docs/client-integration.md`; exact schemas are in the
@@ -27,9 +27,11 @@ API's OpenAPI document at `/docs/v1/openapi`. The OptiFine-style V1 routes
 - **Update notice** — once per game start the mod reads the release list from
   the API (`GET /v1/releases`, the same the website's download page shows) and,
   if there is a newer version, the options screen offers it with a button to
-  the release's page on the website. Stable versions are only offered stable
-  releases; pre-releases are offered anything newer. The version also shows in
-  the options screen and the window title (`LeiCraftClient 2.0.0 | Minecraft* 26.3`).
+  the release's page on the website. Only releases built for the running
+  Minecraft version count (a jar for another version would not load). Stable
+  versions are only offered stable releases; pre-releases are offered anything
+  newer. The version also shows in
+  the options screen and the window title (`LeiCraftClient 2.0.0 | Minecraft* 26.4`).
 - **Discord Rich Presence** — the Discord desktop app shows what you are
   playing: *In the Main Menu*, the singleplayer world, or the current server
   with its player count, plus the elapsed time and the client logo, and with
@@ -151,10 +153,10 @@ Client-side only — nothing to install on the server. Grab the jar from the
 
 | Dependency | Version | Notes |
 | --- | --- | --- |
-| Minecraft | `26.3` | exact version; the mod is built against it |
-| Java | 25 | required by Minecraft 26.3 itself |
-| [Fabric Loader](https://fabricmc.net/use/installer/) | `>= 0.19.5` | |
-| [Fabric API](https://modrinth.com/mod/fabric-api) | `0.163.0+26.3` or newer | |
+| Minecraft | `26.4` | exact version; the mod is built against it |
+| Java | 25 | required by Minecraft 26.4 itself |
+| [Fabric Loader](https://fabricmc.net/use/installer/) | `>= 0.20.1` | Fabric API for 26.4 needs `>= 0.20.0` anyway |
+| [Fabric API](https://modrinth.com/mod/fabric-api) | `0.169.3+26.4` or newer | |
 | [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) | `>= 1.14.2+kotlin.2.4.21` | **easy to miss** — a separate mod, not bundled |
 
 All four are declared in `fabric.mod.json`, so Fabric Loader refuses to start
@@ -179,19 +181,20 @@ instead of Fabric Loader:
 
 | Dependency | Version | Notes |
 | --- | --- | --- |
-| [Quilt Loader](https://quiltmc.org/en/install/) | `>= 0.30.2-beta.1` | the stable `0.30.1` is too old, see below |
-| [Fabric API](https://modrinth.com/mod/fabric-api) | `0.163.0+26.3` or newer | the regular one; Quilted Fabric API (QSL) was discontinued in December 2025 and has no 26.x build |
+| [Quilt Loader](https://quiltmc.org/en/install/) | one that stands in for Fabric Loader `>= 0.20.1` | not checked for 26.4 yet, see below |
+| [Fabric API](https://modrinth.com/mod/fabric-api) | `0.169.3+26.4` or newer | the regular one; Quilted Fabric API (QSL) was discontinued in December 2025 and has no 26.x build |
 | [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) | `>= 1.14.2+kotlin.2.4.21` | |
 
 Quilt Loader tells the mods it loads which Fabric Loader version it stands in
-for, and both this mod and Fabric Language Kotlin require `>= 0.19.5`. The
-latest stable Quilt Loader, `0.30.1`, reports `0.19.3` and refuses to start;
-`0.30.2-beta.1` is the first that reports `0.19.5`.
+for. This mod needs `>= 0.20.1` and Fabric API for 26.4 `>= 0.20.0`. For 26.3
+(loader floor `0.19.5`), `0.30.2-beta.1` was the first Quilt Loader new enough;
+which one stands in for `0.20.x` has not been checked — try the newest.
 
 **NeoForge — not yet.** Fabric mods run on NeoForge through
-[Sinytra Connector](https://github.com/Sinytra/Connector), which as of October
-2026 has no build for Minecraft 26.3 (the newest targets 26.2), and this mod
-needs 26.3 exactly. Once Connector supports 26.3, the setup is NeoForge 26.3
+[Sinytra Connector](https://github.com/Sinytra/Connector), which as of
+9 December 2026 has no build for Minecraft 26.3 or 26.4 on Modrinth (the newest
+targets 26.2), and this mod needs 26.4 exactly. Once Connector supports 26.4,
+the setup is NeoForge 26.4
 with Connector,
 [Forgified Fabric API](https://github.com/Sinytra/ForgifiedFabricAPI),
 [Launchpad](https://github.com/Sinytra/Launchpad) and Fabric Language Kotlin.
@@ -351,7 +354,7 @@ Numbers are read leniently because OptiFine's own models write some as strings
 
 ## Building
 
-Needs **JDK 25** (Minecraft 26.3 requires it).
+Needs **JDK 25** (Minecraft 26.4 requires it).
 
 ```sh
 ./gradlew build          # jar in build/libs
@@ -371,12 +374,12 @@ Microsoft account (a launcher-started instance). To use a local API, set
 `apiBaseUrl` to e.g. `http://localhost:12331`.
 
 The fixtures in `src/test/resources/api/` are real responses from the
-API-Server, `src/test/resources/gitlab/releases.json` the real release list; `src/test/resources/assets/` holds two stored assets named by their
+API-Server (`api/releases.json` is the real release list); `src/test/resources/assets/` holds two stored assets named by their
 SHA-256 (kept byte-exact by `.gitattributes`).
 
 ### Note on the toolchain
 
-26.3 ships **unobfuscated**, so this uses the `net.fabricmc.fabric-loom`
+26.x ships **unobfuscated**, so this uses the `net.fabricmc.fabric-loom`
 plugin (not the short `fabric-loom` id, which is the legacy remapping variant),
 has **no `mappings` dependency**, and uses plain `implementation` rather than
 `modImplementation`. Loom 1.19 needs Gradle ≥ 9.8.

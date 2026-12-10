@@ -266,13 +266,14 @@ object ApiModels {
      * `GET /v1/releases` (a release is only listed there once its build
      * finished). [version] is the GitLab tag without its leading `v`;
      * [url] is the release's page on the website, with the changelog and
-     * the direct download.
+     * the direct download; [minecraftVersion] the Minecraft version the jar
+     * is built for (null from APIs before it was recorded).
      */
-    data class Release(val version: String, val url: String) {
+    data class Release(val version: String, val url: String, val minecraftVersion: String? = null) {
         companion object {
             fun read(o: JsonObject): Release? {
                 if (o.strOrNull("version") == null || o.strOrNull("page_url") == null) return null
-                return Release(o.str("version"), o.str("page_url"))
+                return Release(o.str("version"), o.str("page_url"), o.strOrNull("minecraft_version"))
             }
 
             fun readList(data: JsonElement?): List<Release> = data.array().items(::read).filterNotNull()

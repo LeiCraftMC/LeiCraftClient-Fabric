@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Puts the client's name and version in front of the window title, e.g.
- * {@code "LeiCraftClient 2.0.0 | Minecraft* 26.3 - Singleplayer"}.
+ * {@code "LeiCraftClient 2.0.0 | Minecraft* 26.4 - Singleplayer"}.
  *
  * Vanilla builds the title as {@code "Minecraft" [+ "*"] + " " + version} plus
  * the current world. That is kept exactly as vanilla wrote it, so the

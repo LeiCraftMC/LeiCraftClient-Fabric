@@ -1,5 +1,5 @@
 # .gitlab/ci/testing.yml - test stage.
-# Minecraft 26.3 requires JDK 25, which fixes the base image.
+# Minecraft 26.4 requires JDK 25, which fixes the base image.
 
 default:
   image: eclipse-temurin:25-jdk

@@ -425,16 +425,17 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
 
     // -- drawing --------------------------------------------------------------
 
-    override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
-        super.extractBackground(graphics, mouseX, mouseY, a)
+    // Since 26.4 the mouse position and partial tick come from the extractor, not the parameters.
+    override fun extractBackground(graphics: GuiGraphicsExtractor) {
+        super.extractBackground(graphics)
         graphics.fill(previewX0, previewY0, previewX1, previewY1, PANEL_COLOR)
 
         val size = minOf((previewY1 - previewY0) * 0.36f, (previewX1 - previewX0) * 0.6f).toInt().coerceAtLeast(10)
-        extractPlayer(graphics, size, mouseX.toFloat(), mouseY.toFloat(), a)
+        extractPlayer(graphics, size, graphics.mouseX().toFloat(), graphics.mouseY().toFloat(), graphics.partialTicks())
     }
 
-    override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
-        super.extractRenderState(graphics, mouseX, mouseY, a)
+    override fun extractRenderState(graphics: GuiGraphicsExtractor) {
+        super.extractRenderState(graphics)
         graphics.centeredText(font, title, width / 2, TITLE_Y, TEXT_COLOR)
         graphics.centeredText(font, DRAG_HINT, (previewX0 + previewX1) / 2, previewY1 - font.lineHeight - 4, MUTED_COLOR)
 
@@ -464,8 +465,9 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
     }
 
     /**
-     * Vanilla's `InventoryScreen.extractEntityInInventoryFollowsMouse`, with an
-     * extra body yaw from dragging so the cape on the back can be seen too.
+     * The 26.3 maths of vanilla's `InventoryScreen.extractEntityInInventoryFollowsMouse`
+     * (26.4 moved it to `EntityPortraitWidget`, centred on the eye height), with
+     * an extra body yaw from dragging so the cape on the back can be seen too.
      */
     private fun extractPlayer(graphics: GuiGraphicsExtractor, size: Int, mouseX: Float, mouseY: Float, partialTick: Float) {
         val centerX = (previewX0 + previewX1) / 2f
@@ -596,7 +598,7 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
     /** One row; [item] null is the "No cape" row. */
     private inner class ItemEntry(val item: ApiModels.WardrobeItem?) : ObjectSelectionList.Entry<ItemEntry>() {
 
-        override fun extractContent(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, hovered: Boolean, a: Float) {
+        override fun extractContent(graphics: GuiGraphicsExtractor, hovered: Boolean) {
             val x = contentX + 2
             val y = contentY + 1
             val right = contentRight - 2

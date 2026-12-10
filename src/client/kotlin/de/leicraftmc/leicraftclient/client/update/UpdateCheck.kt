@@ -31,7 +31,7 @@ object UpdateCheck {
         LeiCraftClient.scope.launch {
             when (val result = LeiCraftApi.releases()) {
                 is ApiResult.Ok -> {
-                    val newer = ReleaseSelector.newer(LeiCraftClient.version, result.data)
+                    val newer = ReleaseSelector.newer(LeiCraftClient.version, result.data, LeiCraftClient.minecraftVersion)
                     if (newer != null) {
                         LeiCraftClient.LOGGER.info("LeiCraftClient {} is available (running {})", newer.version, LeiCraftClient.version)
                     }

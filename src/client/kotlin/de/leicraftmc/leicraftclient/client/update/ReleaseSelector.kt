@@ -2,6 +2,7 @@ package de.leicraftmc.leicraftclient.client.update
 
 import de.leicraftmc.leicraftclient.client.api.ApiModels
 import net.fabricmc.loader.api.SemanticVersion
+import net.fabricmc.loader.api.Version
 import net.fabricmc.loader.api.VersionParsingException
 
 /**
@@ -17,16 +18,27 @@ import net.fabricmc.loader.api.VersionParsingException
  */
 object ReleaseSelector {
 
-    /** The newest of [releases] worth offering to someone running [current], or null. */
-    fun newer(current: String, releases: List<ApiModels.Release>): ApiModels.Release? {
+    /**
+     * The newest of [releases] worth offering to someone running [current] on
+     * [minecraftVersion], or null. Releases built for another Minecraft version
+     * are skipped: their jar would not load.
+     */
+    fun newer(current: String, releases: List<ApiModels.Release>, minecraftVersion: String? = null): ApiModels.Release? {
         val installed = parse(current) ?: return null
         val takesPreReleases = installed.prereleaseKey.isPresent
         return releases
+            .filter { minecraftVersion == null || it.minecraftVersion == null || it.minecraftVersion == minecraftVersion }
             .mapNotNull { release -> parse(release.version)?.let { release to it } }
-            .filter { (_, version) -> version > installed && (takesPreReleases || version.prereleaseKey.isEmpty) }
-            .maxByOrNull { (_, version) -> version }
+            .filter { (_, version) -> version.asVersion() > installed && (takesPreReleases || version.prereleaseKey.isEmpty) }
+            .maxByOrNull { (_, version) -> version.asVersion() }
             ?.first
     }
+
+    /**
+     * Compares through `Comparable<Version>`: loader 0.20 deprecated the
+     * `SemanticVersion.compareTo(SemanticVersion)` overload Kotlin would pick otherwise.
+     */
+    private fun SemanticVersion.asVersion(): Version = this
 
     private fun parse(version: String): SemanticVersion? = try {
         SemanticVersion.parse(version)
