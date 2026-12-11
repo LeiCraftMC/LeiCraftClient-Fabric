@@ -127,8 +127,11 @@ a plain JVM. Keep it that way.
   with a `GuiGraphicsExtractor`, and screens are switched with
   `minecraft.gui.setScreen(...)`. Since 26.4 those methods (and list entries'
   `extractContent(graphics, hovered)`) get no mouse position or partial tick:
-  read `graphics.mouseX()` / `mouseY()` (-1 while the mouse is suppressed) and
-  `graphics.partialTicks()`. `Button.builder(...)` returns `Button.Builder<*>`.
+  read `graphics.mouseX()` / `mouseY()` (-1 while the mouse is suppressed). For
+  the fraction of the current tick use
+  `graphics.deltaTracker().getGameTimeDeltaPartialTick(true)`:
+  `graphics.partialTicks()` is the frame time in ticks, not that fraction.
+  `Button.builder(...)` returns `Button.Builder<*>`.
 - **Textures (26.4).** `DynamicTexture` is gone. Register a decoded image like
   vanilla's `SkinTextureDownloader`: `TextureResources.from2dImage(label, image)`
   (copies to the GPU; close the `NativeImage` afterwards) wrapped in an

@@ -425,13 +425,16 @@ class WardrobeScreen(private val parent: Screen?) : Screen(TITLE) {
 
     // -- drawing --------------------------------------------------------------
 
-    // Since 26.4 the mouse position and partial tick come from the extractor, not the parameters.
+    // Since 26.4 the mouse position comes from the extractor, not the parameters. The tick
+    // fraction comes from the delta tracker: `graphics.partialTicks()` is the frame time in
+    // ticks, not the fraction of the current tick.
     override fun extractBackground(graphics: GuiGraphicsExtractor) {
         super.extractBackground(graphics)
         graphics.fill(previewX0, previewY0, previewX1, previewY1, PANEL_COLOR)
 
         val size = minOf((previewY1 - previewY0) * 0.36f, (previewX1 - previewX0) * 0.6f).toInt().coerceAtLeast(10)
-        extractPlayer(graphics, size, graphics.mouseX().toFloat(), graphics.mouseY().toFloat(), graphics.partialTicks())
+        val partialTick = graphics.deltaTracker().getGameTimeDeltaPartialTick(true)
+        extractPlayer(graphics, size, graphics.mouseX().toFloat(), graphics.mouseY().toFloat(), partialTick)
     }
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor) {

@@ -78,7 +78,12 @@ object TextureStore {
                 // texture is a copy, so the decoded image is closed right away. The texture
                 // lives for the session -- keys are never replaced (see above).
                 val texture = image.use { TextureResources.from2dImage({ key }, it) }
-                client.textureManager.registerProvider(id, ExternalTextureProvider(texture))
+                try {
+                    client.textureManager.registerProvider(id, ExternalTextureProvider(texture))
+                } catch (e: Exception) {
+                    texture.close()
+                    throw e
+                }
                 textures.put(id, texture)?.close()
                 registered[key] = id
                 future.complete(id)

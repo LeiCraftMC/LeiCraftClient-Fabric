@@ -28,6 +28,12 @@ object UpdateCheck {
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        // Without the game's version the API can't filter, and any release could be offered,
+        // one built for another Minecraft version included. Set long before CLIENT_STARTED.
+        if (LeiCraftClient.minecraftVersion == null) {
+            LeiCraftClient.LOGGER.info("Update check skipped: unknown Minecraft version")
+            return
+        }
         LeiCraftClient.scope.launch {
             when (val result = LeiCraftApi.releases()) {
                 is ApiResult.Ok -> {
